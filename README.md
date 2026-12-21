@@ -15,12 +15,12 @@ Web SDK **v3.0.0** giúp website lấy mã khử định danh (`sid`) để gử
 
 1. Vào **TelcoAds Portal → Quản lý đối tác → Cấu hình dịch vụ → Cấp SDK**. Sao chép mã nhúng của Publisher, gồm thẻ tải SDK và lệnh `TelcoAds.init(...)`.
 2. Thay đoạn mẫu tương ứng trong [trang HTML thử nghiệm](examples/basic-website/index.html). Giữ nguyên địa chỉ tải, `integrity` và cấu hình của Portal. SDK không cần cài thư viện hay biên dịch.
-3. Mở trang qua HTTPS trên điện thoại dùng 4G/5G Viettel tại Việt Nam, tắt Wi-Fi. Trang gọi `TelcoAds.getSid()` và cho biết có nhận được mã hay không.
+3. Mở trang qua HTTPS trên điện thoại dùng 4G/5G Viettel tại Việt Nam, tắt Wi-Fi. Trang gọi `TelcoAds.getSid()` và hiển thị kết quả.
 
-| Kết quả của `getSid()` | Website cần làm gì? |
+| Kết quả của `getSid()` | Cách website gửi yêu cầu quảng cáo |
 |---|---|
-| Chuỗi `sid` | Gắn mã vào đúng trường mà DSP yêu cầu. |
-| `null` | Vẫn gửi yêu cầu quảng cáo, bỏ trường `sid`. Đây là kết quả thường gặp khi truy cập qua Wi-Fi hoặc mạng khác. |
+| Chuỗi `sid` | Website gắn mã vào trường do DSP quy định. |
+| `null` | Website vẫn gửi yêu cầu quảng cáo và bỏ trường `sid`. Đây là kết quả thường gặp khi truy cập qua Wi-Fi hoặc mạng khác. |
 
 Không chặn hiển thị trang để chờ SDK. Xem [ví dụ giới hạn thời gian chờ](docs/integration-guide.md#3-gắn-sid-vào-yêu-cầu-quảng-cáo). Chỉ backend DSP gọi API đối ứng nhóm đối tượng. Không đưa thông tin xác thực của DSP lên website.
 

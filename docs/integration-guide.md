@@ -2,7 +2,7 @@
 
 Web SDK **v3.0.0** · Tài liệu 3.1 · 21/12/2026 · [English](integration-guide.en.md)
 
-TelcoAds giúp nền tảng mua quảng cáo kiểm tra một lượt truy cập có phù hợp với nhóm đối tượng của chiến dịch hay không. Website lấy mã khử định danh (`sid`) từ SDK và chuyển mã cho nền tảng này. Nếu chưa có mã, website vẫn gửi yêu cầu quảng cáo như bình thường.
+Website lấy mã khử định danh (`sid`) từ SDK và gửi mã cùng yêu cầu quảng cáo đến nền tảng mua quảng cáo (DSP). Máy chủ DSP dùng `sid` để xác định các nhóm đối tượng khớp với chiến dịch. Nếu chưa có mã, website vẫn gửi yêu cầu quảng cáo.
 
 | Bạn phụ trách | Việc cần làm | Bắt đầu từ |
 |---|---|---|
@@ -193,11 +193,11 @@ Khi thành công, TelcoAds trả HTTP 200 và `success: true`. Đọc mảng **`
 
 Với kết quả này, DSP chỉ dùng `SEG-1003` để xét điều kiện của chiến dịch. `server_time` là thời điểm máy chủ xử lý yêu cầu.
 
-| Kết quả | DSP làm gì tiếp theo? |
+| Kết quả | Cách DSP xử lý kết quả |
 |---|---|
-| `success: true`, có mã khớp | Xét các nhóm khớp theo điều kiện chiến dịch. |
-| `success: true`, mảng rỗng `[]` | Không có nhóm mục tiêu phù hợp. Tiếp tục luồng quảng cáo không dùng các nhóm này. |
-| `success: false` | Không có `data`. Xử lý theo `error_code` trong bảng dưới. Nội dung `error_message` có thể thay đổi. |
+| `success: true`, có mã khớp | DSP xét các nhóm khớp theo điều kiện chiến dịch. |
+| `success: true`, mảng rỗng `[]` | Không có nhóm mục tiêu nào khớp. DSP tiếp tục chọn quảng cáo mà không dùng các nhóm này. |
+| `success: false` | Phản hồi không có `data`. DSP xử lý theo `error_code` trong bảng dưới. Nội dung `error_message` có thể thay đổi. |
 
 ### Xử lý lỗi và retry
 

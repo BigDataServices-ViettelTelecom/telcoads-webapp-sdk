@@ -460,11 +460,11 @@ On error: `success = false`, no `data`.
 
 ## Error handling and retries
 
-| Error group | Examples | Retry? | Recommended action |
+| Error group | Examples | Retry policy | Recommended action |
 |---|---|---|---|
 | Request errors | 400 `INVALID_INPUT`, 400 `SID_INVALID` | No | Fix the data or the integration code. |
 | Authentication / authorization | 401 `UNAUTHORIZED`, 401/403 `CALLER_UNAUTHORIZED`, 400 `STATE_INVALID`, 403 `PARTNER_NOT_ALLOWED`, 503 `KDD_UNAVAILABLE` | No | Check credentials, environment and integration permissions. |
-| No data (business result) | `status` `no_match`, 404 `SID_NOT_FOUND`, empty `matched_segment_ids` | Not the same request | Fall back to non-personalized ads. |
+| No data (business result) | `status` `no_match`, 404 `SID_NOT_FOUND`, empty `matched_segment_ids` | Do not repeat the same request | Fall back to non-personalized ads. |
 | Temporary, identification side | 429, subscriber authentication errors, `STATE_EXPIRED`, `DCR_UNAVAILABLE`, timeout | Handled by the SDK | The SDK returns `null`. Do not write your own loop around `getSid()`. |
 | Temporary, backend side | 429 `RATE_LIMITED`, 500 `INTERNAL_ERROR` from the Segment Matching API | Yes, limited | Exponential backoff, e.g. at most 2–3 attempts. Do not let retries push the ad path past your time budget. |
 
