@@ -3,22 +3,23 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TelcoAds Web SDK v3 — Ví dụ tích hợp cơ bản</title>
+  <title>TelcoAds Web SDK v3.1.0 — Ví dụ tích hợp cơ bản</title>
 </head>
 <body>
-  <h1>TelcoAds Web SDK v3 — Ví dụ tích hợp cơ bản</h1>
+  <h1>TelcoAds Web SDK v3.1.0 — Ví dụ tích hợp cơ bản</h1>
   <p>Thay mã nhúng mẫu bằng mã từ TelcoAds Portal. Mở trang qua HTTPS trên điện thoại dùng dữ liệu di động Viettel tại Việt Nam và tắt Wi-Fi.</p>
   <p>Trang này chỉ kiểm tra việc lấy mã, không gửi quảng cáo. Khi đổi mạng, hãy xoá mã đã lưu trước khi thử lại.</p>
   <p role="status" id="result">Đang lấy mã…</p>
   <pre id="inspect"></pre>
 
   <!-- Bắt đầu mã nhúng mẫu. Thay cả hai thẻ script bằng mã Portal. -->
-  <script src="https://cdn.jsdelivr.net/gh/BigDataServices-ViettelTelecom/telcoads-webapp-sdk@v3.0.0/dist/telcoads-live-sdk.min.js"
-          integrity="sha384-n5l8MUtON6A8u6q585q38a9kLMq3gjEec1qc6AQGaSXqC6GsvhH6uPMe9E+zj/+1"
+  <script src="https://cdn.jsdelivr.net/gh/BigDataServices-ViettelTelecom/telcoads-webapp-sdk@v3.1.0/dist/telcoads-live-sdk.min.js"
+          integrity="sha384-MoCucIlysHHRiGvxGnsCNLkEWrH0qg3hSC72Z2A6SOXmNNPPDroSH6FoNnV1mJaO"
           crossorigin="anonymous"></script>
   <script>
     TelcoAds.init({
       mode: 'kdd',                               // giữ nguyên theo Portal
+      numberSource: 'vtnet',                     // ví dụ Khử định danh qua VTNET
       partnerId: '{{data-vendor-id}}',           // giữ nguyên theo Portal
       siteId: 'demo-site',                       // thay bằng siteId của bạn
       clientId: '{{publisher-client-id}}',       // thay bằng clientId TelcoAds cấp

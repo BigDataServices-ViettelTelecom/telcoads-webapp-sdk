@@ -1,26 +1,34 @@
 # Tích hợp TelcoAds trên website và backend DSP
 
-Web SDK **v3.0.0** · Tài liệu 3.1 · 21/12/2026 · [English](integration-guide.en.md)
+Web SDK **v3.1.0** · Tài liệu 3.1 · 21/12/2026 · [English](integration-guide.en.md)
 
-Website lấy mã khử định danh (`sid`) từ SDK và gửi mã cùng yêu cầu quảng cáo đến nền tảng mua quảng cáo (DSP). Máy chủ DSP dùng `sid` để xác định các nhóm đối tượng khớp với chiến dịch. Nếu chưa có mã, website vẫn gửi yêu cầu quảng cáo.
+Web SDK **v3.1.0** lấy mã `sid` để website gửi cùng yêu cầu quảng cáo. Mỗi Publisher dùng một dịch vụ do Viettel cấu hình trên TelcoAds Portal. Dịch vụ này quyết định loại mã và API đối ứng của nền tảng mua quảng cáo (DSP).
 
 | Bạn phụ trách | Việc cần làm | Bắt đầu từ |
 |---|---|---|
 | Website (Publisher) | Nhúng SDK, lấy `sid` và chuyển cho nền tảng quảng cáo | [Tích hợp website](#tích-hợp-website-với-web-sdk) |
 | Máy chủ của nền tảng mua quảng cáo (DSP) | Dùng `sid` để kiểm tra người dùng thuộc nhóm đối tượng nào trong danh sách mục tiêu | [Tích hợp backend](#tích-hợp-backend-với-telcoads-api) |
-| Hệ thống đang dùng v2.0.1 | Thay mã nhúng và chuyển API trên backend | [Nâng cấp lên v3](#nâng-cấp-từ-web-sdk-v201) |
+| Hệ thống đang dùng v2.0.1 hoặc v3.0 | Kiểm tra cấu hình và API đối ứng | [Nâng cấp SDK](#nâng-cấp-từ-v30) |
 
 Tra cứu nhanh · [Kiểm thử](#tự-kiểm-tra-sau-khi-tích-hợp) · [Chẩn đoán lỗi](#tìm-nguyên-nhân-khi-không-có-sid) · [Cấu hình SDK](#tra-cứu-cấu-hình-sdk) · [API định danh](#đặc-tả-api-định-danh)
 
 ## Tổng quan
 
-Ví dụ, một chiến dịch nhắm tới ba nhóm đối tượng (segment) có mã `SEG-1001`, `SEG-1002` và `SEG-1003`.
+| Dịch vụ trên Portal | Cấu hình SDK | SDK lấy `sid` | Backend DSP đối ứng |
+|---|---|---|---|
+| Định danh qua VAAA | `mode: 'vaaa'` | `POST /identify` | `POST /v1/match` |
+| Khử định danh qua VAAA | `mode: 'kdd'`, `numberSource: 'vaaa'` | `POST /identify` | `POST /api/v1/matching/deidentified` |
+| Khử định danh qua VTNET | `mode: 'kdd'`, `numberSource: 'vtnet'` | `GET /ident` | `POST /api/v1/matching/deidentified` |
+
+Hai dịch vụ VAAA dùng [một yêu cầu POST](#vaaa--post-identify) để nhận diện thuê bao qua IP mạng di động. VTNET dùng [GET /ident](#api-định-danh--get-ident) và có thể mở cổng xác thực của nhà mạng.
+
+**Ví dụ với dịch vụ Khử định danh.** Một chiến dịch nhắm tới ba nhóm đối tượng (segment) là `SEG-1001`, `SEG-1002` và `SEG-1003`.
 
 1. **Website** gọi `TelcoAds.getSid()`. Nếu nhận được một chuỗi `sid`, website đính kèm chuỗi đó vào yêu cầu quảng cáo gửi DSP.
 2. **Backend DSP** gửi `sid` cùng ba mã nhóm mục tiêu cho TelcoAds.
 3. **TelcoAds** trả về `["SEG-1003"]` nếu chỉ nhóm thứ ba khớp và đang hoạt động. DSP dùng kết quả này để chọn quảng cáo.
 
-`sid` là mã khử định danh có thời hạn. TelcoAds mã hoá thông tin nhóm đối tượng và thời hạn trong mã này. Website và DSP chuyển nguyên chuỗi, không cần giải mã. Các API không trả về số thuê bao.
+Định danh qua VAAA trả mã định danh. Hai dịch vụ Khử định danh trả mã chứa tập segment và thời hạn đã mã hoá. Website chuyển nguyên chuỗi `sid` cho DSP. Các API không trả số điện thoại.
 
 **Nếu không có `sid`**, website vẫn gửi yêu cầu quảng cáo. DSP bỏ qua bước kiểm tra nhóm và có thể phục vụ quảng cáo không cá nhân hoá. **Nếu đã có `sid` nhưng danh sách khớp rỗng**, DSP đã kiểm tra thành công và không có nhóm mục tiêu nào khớp. Cả hai trường hợp đều không cần gọi lại cho cùng lượt quảng cáo.
 
@@ -40,7 +48,7 @@ Trước khi dán mã, kiểm tra ba điểm sau.
 
 Dán mã Portal trước đoạn mã gọi SDK, chẳng hạn ngay trước `</body>`. SDK là một tệp JavaScript, không cần cài thư viện hay biên dịch. Nếu đã dán mã Portal, **không dán thêm ví dụ bên dưới**.
 
-Ví dụ này giúp bạn đối chiếu các trường. Các giá trị trong `{{...}}` phải lấy từ Portal.
+Ví dụ dưới đây dùng **Khử định danh qua VTNET**. Thay cả đoạn bằng mã từ Portal để dùng đúng dịch vụ và môi trường.
 
 ```html
 <script src="https://{{cdn-host}}/telcoads-live-sdk.min.js"
@@ -49,6 +57,7 @@ Ví dụ này giúp bạn đối chiếu các trường. Các giá trị trong `
 <script>
   TelcoAds.init({
     mode: 'kdd',
+    numberSource: 'vtnet',
     partnerId: '{{data-vendor-id}}',
     siteId: '{{site-id}}',
     clientId: '{{publisher-client-id}}',
@@ -58,7 +67,7 @@ Ví dụ này giúp bạn đối chiếu các trường. Các giá trị trong `
 ```
 
 - `clientId` xác định Publisher. `siteId` phân biệt từng website của Publisher, ví dụ trang tin và trang thể thao. Không dùng ký tự `~` trong `siteId`.
-- `partnerId` là mã đơn vị cung cấp dữ liệu nhóm đối tượng (Data Vendor). Giữ nguyên `partnerId`, `mode`, `endpoint`, địa chỉ tải SDK và `integrity` theo Portal. Đuôi `/identify` là hợp lệ, SDK tự gọi `GET /ident`.
+- Giữ nguyên `mode`, `numberSource`, `partnerId` (mã Data Vendor) và `endpoint` theo Portal. Định danh qua VAAA chỉ dùng `mode: 'vaaa'` cùng các trường chung, không có `numberSource` hay `partnerId`.
 - Nếu tự lưu trữ SDK, dùng [đúng tệp phát hành](../dist/telcoads-live-sdk.min.js) và giữ nguyên `integrity` để trình duyệt kiểm tra nội dung tệp.
 
 Thông tin xác thực của DSP chỉ dùng trên backend. Không đưa khoá bí mật hay chứng chỉ của DSP vào mã website.
@@ -109,9 +118,9 @@ location.reload();
 
 | Cách thử | Kết quả cần kiểm tra |
 |---|---|
-| Tắt Wi-Fi, dùng 4G/5G Viettel tại Việt Nam, mở trang lần đầu | Có `GET /ident`. Khi nhận diện thành công, SDK trả một chuỗi. Mặc định không có cửa sổ bật lên. |
+| Dùng 4G/5G Viettel tại Việt Nam, tắt Wi-Fi và xoá mã cũ | VAAA gọi `POST /identify` một lần. VTNET gọi `GET /ident`. Nếu nhận được mã kịp thời, yêu cầu quảng cáo có `sid`. |
 | Gọi lại `getSid()` trên cùng trang khi mã còn trong bộ nhớ đệm | Nhận lại cùng mã, không có yêu cầu định danh mới. `inspect().source` là `cache`. |
-| Xoá mã và thử qua Wi-Fi, mạng khác hoặc từ ngoài Việt Nam | Khi nhận `no_match`, SDK trả `null`. Website vẫn gửi quảng cáo, không có trường `sid`. |
+| Xoá mã và thử qua Wi-Fi hoặc mạng khác | VTNET có thể trả `no_match`, VAAA có thể trả HTTP 404. Website vẫn gửi quảng cáo không kèm `sid`. |
 | Giả lập mạng chậm hơn giới hạn chờ của website | Mỗi vị trí quảng cáo chỉ gửi một yêu cầu cho lượt này, kể cả khi mã về sau. |
 
 ### Tìm nguyên nhân khi không có sid
@@ -131,13 +140,18 @@ console.table({ source, httpStatus: status, result: body?.status,
 | `source` là `cache` | SDK dùng lại mã đã lưu. Các trường HTTP có thể thuộc lần gọi trước. |
 | `error` là `ORIGIN_KHONG_HOP_LE` | Kiểm tra HTTPS hoặc dùng `http://localhost` khi phát triển. SDK có thể dừng trước khi gửi yêu cầu. |
 | HTTP 401, `UNAUTHORIZED` | Kiểm tra `clientId` của Publisher, môi trường và trạng thái kích hoạt. |
-| `no_match` | Không nhận diện được thuê bao. Tiếp tục gửi quảng cáo không kèm mã. |
+| `source` là `nghỉ sau không match` | VAAA tạm ngừng gọi sau HTTP 401 hoặc 404. Xem `status` và `error` của lần gọi trước. |
+| VTNET trả `no_match` hoặc VAAA trả `IDENTIFY_FAILED` | Không nhận diện được thuê bao. Gửi quảng cáo không kèm mã. |
 | HTTP 200 nhưng chưa có mã | Nếu có `authorize_url`, SDK còn chờ xác thực. Kiểm tra iframe, CSP và `/ident/result` trong Network. |
-| Lỗi mạng, quá thời gian hoặc lỗi khác | Xem [bảng mã lỗi](#bảng-mã-lỗi-định-danh). Không tự tạo vòng lặp gọi `getSid()`. |
+| Lỗi mạng, quá thời gian hoặc lỗi khác | Tra lỗi [VTNET](#bảng-mã-lỗi-định-danh) hoặc [VAAA](#vaaa--post-identify). Không tự tạo vòng lặp gọi `getSid()`. |
 
 Khi cần hỗ trợ, gửi đầu mối TelcoAds mã `request_id` của yêu cầu gặp lỗi nếu có. Bạn có thể tìm mã này trong Network hoặc `body.request_id`. Không gửi toàn bộ kết quả `inspect()`, vì có thể chứa `sid` và cấu hình tích hợp.
 
 ## Tích hợp backend với TelcoAds API
+
+**Định danh qua VAAA** dùng `POST /v1/match` theo tài liệu VT Segment giai đoạn 1. DSP tiếp tục dùng cấu hình hiện tại của VT Segment.
+
+**Khử định danh qua VAAA hoặc VTNET** dùng `POST /api/v1/matching/deidentified`. Các bước dưới đây áp dụng cho cả hai dịch vụ Khử định danh.
 
 ### 1. Chuẩn bị kết nối
 
@@ -213,11 +227,15 @@ Với kết quả này, DSP chỉ dùng `SEG-1003` để xét điều kiện c�
 
 Chỉ thử lại với `RATE_LIMITED` và `INTERNAL_ERROR` khi còn đủ thời gian xử lý quảng cáo. Ví dụ, thử lại tối đa ba lần, tăng dần thời gian chờ quanh 100, 300 và 900 ms, có thêm độ lệch ngẫu nhiên. Nếu sắp hết thời gian, dừng ngay và tiếp tục luồng quảng cáo không cá nhân hoá.
 
+## Nâng cấp từ v3.0
+
+Mã nhúng v3.0 dùng `mode: 'kdd'` và thiếu `numberSource` vẫn chạy qua VTNET. Khi đổi dịch vụ, thay toàn bộ mã nhúng bằng bản mới từ Portal và xác nhận API với DSP. Khi tự lưu trữ, cập nhật cả [tệp và giá trị integrity](../README.md#tệp-phát-hành).
+
 ## Nâng cấp từ Web SDK v2.0.1
 
 1. **Website** lấy mã mới từ Portal. Gỡ cả `telcoads-sdk-v2.min.js` và `init()` cũ trước khi nhúng `telcoads-live-sdk.min.js`. Hai phiên bản dùng chung biến toàn cục `TelcoAds`.
-2. Giữ cách gọi `TelcoAds.getSid()`. Dùng `endpoint` của Portal thay cho `identUrl`. Nếu từng đặt `authTimeoutMs`, xem lại `vtnetTimeoutMs`. Bỏ `negativeTtlS` và `debug`. SDK v3 không lưu kết quả âm.
-3. **DSP** chuyển từ `POST /v1/match` sang [API đối ứng qua mTLS](#tích-hợp-backend-với-telcoads-api). Nhận danh mục segment qua kênh DCR thay cho `GET /v1/segments`. Mã mới chứa sẵn nhóm đối tượng và thời hạn. Kết quả định danh dùng `ttl` (số giây còn lại) thay cho `expire_time` (thời điểm hết hạn).
+2. Giữ `TelcoAds.getSid()`. Dùng `endpoint` thay `identUrl`, bỏ `debug`. VTNET dùng `vtnetTimeoutMs` thay `authTimeoutMs`. Chỉ VAAA dùng `negativeTtlS`.
+3. **DSP** giữ `POST /v1/match` cho Định danh qua VAAA. Với dịch vụ Khử định danh, chuyển sang [API DCR qua mTLS](#tích-hợp-backend-với-telcoads-api) và nhận danh mục segment qua kênh DCR.
 4. Kiểm tra CSP và [thử lại trên website](#tự-kiểm-tra-sau-khi-tích-hợp). Xác nhận DSP nhận được mã mới và đọc được cả trường hợp có nhóm khớp lẫn mảng rỗng.
 
 ## Tra cứu cấu hình SDK
@@ -228,13 +246,14 @@ Chỉ thử lại với `RATE_LIMITED` và `INTERNAL_ERROR` khi còn đủ thờ
 |---|---|---|---|
 | `siteId` | Có | — | Mã website. Không chứa ký tự `~`. |
 | `clientId` | Có | — | Mã Publisher do TelcoAds cấp. Sai hoặc chưa kích hoạt sẽ nhận `401`. |
-| `endpoint` | Có | — | URL máy chủ định danh, HTTPS, kết thúc bằng `/ident` hoặc `/identify` (theo mã nhúng Portal). SDK luôn gọi `GET /ident` trên máy chủ này. Đuôi `/identify` trong mã Portal không phải API `POST /identify` của SDK v1 đã ngừng. |
-| `mode`, `partnerId` | Theo mã Portal | — | Giữ nguyên như mã tích hợp. |
+| `endpoint` | Có | — | URL HTTPS kết thúc bằng `/ident` hoặc `/identify`. SDK tự chọn đường dẫn theo dịch vụ trên cùng máy chủ. |
+| `mode`, `numberSource`, `partnerId` | Theo Portal | — | Giữ nguyên [cấu hình theo dịch vụ](#tổng-quan). |
 | `channelType` | Không | `website` | `website` hoặc `app`. |
-| `timeoutMs` | Không | `15000` | Thời gian chờ tối đa của request `/ident`. Quá thời gian SDK trả `null`. |
-| `vtnetTimeoutMs` | Không | `120000` | Thời gian chờ tối đa kết quả xác thực qua cổng nhà mạng. Xem [Hành vi SDK](#hành-vi-sdk). |
-| `popup` | Không | `false` | `false`: mở cổng xác thực trong iframe ẩn, không cần thao tác của người dùng. `true`: mở trong cửa sổ bật lên, khi đó phải gọi `getSid()` trong thao tác bấm. |
-| `onAuthUrl` | Không | — | Chỉ dùng khi `popup: true`. Hàm nhận URL cổng xác thực khi trình duyệt chặn cửa sổ bật lên, để trang tự hiện liên kết cho người dùng bấm. |
+| `timeoutMs` | Không | `15000` | Giới hạn chờ ban đầu cho `GET /ident` hoặc `POST /identify`, tính bằng ms. |
+| `negativeTtlS` | Không | `60` | Chỉ VAAA. Số giây tạm ngừng gửi yêu cầu sau HTTP 401 hoặc 404. |
+| `vtnetTimeoutMs` | Không | `120000` | Chỉ VTNET. Giới hạn chờ xác thực qua cổng nhà mạng, tính bằng ms. |
+| `popup` | Không | `false` | Chỉ VTNET. `false` mở cổng xác thực trong iframe ẩn, không cần thao tác của người dùng. Với `true`, gọi `getSid()` khi người dùng bấm để mở cửa sổ. |
+| `onAuthUrl` | Không | — | Chỉ VTNET khi `popup: true`. Hàm nhận URL cổng xác thực khi trình duyệt chặn cửa sổ bật lên, để trang tự hiện liên kết cho người dùng bấm. |
 | `apiKey` | Không | — | Khoá gói dịch vụ API Gateway do Viettel cấp (nếu có). Giá trị công khai, không phải mật khẩu. |
 
 ### Cấu hình CSP
@@ -245,19 +264,19 @@ Nếu website có CSP, thêm các máy chủ do Viettel cung cấp cho đúng m�
 |---|---|
 | `script-src` | Nơi tải tệp SDK |
 | `connect-src` | Máy chủ định danh TelcoAds |
-| `frame-src` | Cổng xác thực nhà mạng và máy chủ định danh TelcoAds |
+| `frame-src` | Chỉ VTNET. Cổng xác thực nhà mạng và máy chủ định danh TelcoAds |
 
 ### Hành vi SDK
 
 - SDK lưu mã trong bộ nhớ của trang và trong `localStorage` với khoá `telcoads:sid`. Khi trình duyệt chặn lưu trữ, SDK vẫn dùng được bộ nhớ của trang.
-- Viettel cấu hình thời hạn mã theo Publisher, từ 60 đến 86.400 giây, mặc định 300 giây. SDK dựa vào `ttl` và ngừng dùng mã trong bộ nhớ đệm trước hạn 5 giây. Lần gọi sau sẽ yêu cầu mã khi cần.
-- SDK kiểm tra website, Publisher, địa chỉ định danh, kênh và khoá API trước khi dùng lại mã đã lưu. Nhiều vị trí quảng cáo gọi đồng thời trên cùng trang sẽ dùng chung một lần định danh.
-- Khi định danh thất bại, SDK trả `null` và không lưu kết quả này. Lần gọi sau có thể phát sinh yêu cầu mới.
-- Khi chưa có mã, thời gian chờ có thể gồm cả `timeoutMs` cho yêu cầu ban đầu và `vtnetTimeoutMs` cho bước xác thực. Phiên xác thực mặc định kéo dài 120 giây. Tăng thời gian chờ không kéo dài phiên.
+- Viettel cấu hình thời hạn mã theo Publisher, từ 60 đến 86.400 giây, mặc định 300 giây. SDK dựa vào `ttl` hoặc `expire_time` và ngừng dùng mã trong bộ nhớ đệm trước hạn 5 giây. Lần gọi sau sẽ yêu cầu mã khi cần.
+- SDK kiểm tra website, Publisher, địa chỉ định danh, kênh, nguồn (VAAA hoặc VTNET) và khoá API trước khi dùng lại mã đã lưu. Nhiều vị trí quảng cáo gọi đồng thời trên cùng trang sẽ dùng chung một lần định danh.
+- VAAA không mở cổng xác thực. Sau HTTP 401 hoặc 404, SDK trả `null` ngay trong thời gian nghỉ. VTNET không áp dụng thời gian nghỉ này.
+- Với VTNET, khi chưa có mã, thời gian chờ có thể gồm cả `timeoutMs` cho yêu cầu ban đầu và `vtnetTimeoutMs` cho bước xác thực. Phiên xác thực mặc định kéo dài 120 giây. Tăng thời gian chờ không kéo dài phiên.
 
 ## Đặc tả API định danh
 
-Phần này giúp bạn đọc các yêu cầu trong tab Network. **SDK tự gọi cả hai API dưới đây.** Website chỉ cần gọi `getSid()`.
+SDK tự gọi API định danh. Sơ đồ dưới đây mô tả **Khử định danh qua VTNET**. Hai dịch vụ qua VAAA chỉ gọi [POST /identify](#vaaa--post-identify).
 
 ```mermaid
 sequenceDiagram
@@ -447,3 +466,48 @@ Phản hồi là đối tượng [Kết quả định danh](#kết-quả-định
 ```
 
 Tra mã lỗi HTTP trong [Bảng mã lỗi](#bảng-mã-lỗi-định-danh) của API Định danh.
+
+### VAAA — POST /identify
+
+Hai dịch vụ qua VAAA dùng chung API này. TelcoAds nhận diện thuê bao từ IP mạng di động của yêu cầu. Website không gửi trường IP. SDK gửi JSON đến `{{TELCOADS_BASE_URL}}/identify`, kèm `X-Gravitee-Api-Key` nếu có `apiKey`.
+
+```http
+POST /identify HTTP/1.1
+Host: {{api-host}}
+Content-Type: application/json
+
+{
+  "site_id": "news.example.vn",
+  "client_id": "{{publisher-client-id}}",
+  "channel_type": "website"
+}
+```
+
+Cả ba trường đều là chuỗi bắt buộc. `site_id` phải có giá trị và không chứa `~`. `client_id` thuộc Publisher đang hoạt động và đã bật dịch vụ qua VAAA. `channel_type` nhận `website` (mặc định) hoặc `app`.
+
+**HTTP 200** trả `sid` và thời hạn. Định danh qua VAAA trả `expire_time` (thời điểm hết hạn tính bằng giây Unix). Khử định danh qua VAAA trả `ttl` (số giây còn lại) như ví dụ dưới đây.
+
+```json
+{
+  "sid": "{{opaque-sid}}",
+  "ttl": 300,
+  "puid": null,
+  "eid": null,
+  "error_code": "",
+  "error_message": "",
+  "request_id": "5d0f6c1e9a3b4c7d8e2f1a0b9c8d7e6f"
+}
+```
+
+Khi có lỗi, SDK trả `null`. Website vẫn gửi yêu cầu quảng cáo và bỏ trường `sid`.
+
+| HTTP | `error_code` | Nguyên nhân và cách xử lý |
+|---|---|---|
+| 400 | `INVALID_INPUT` | Kiểm tra JSON, ba trường bắt buộc và ký tự `~` trong `site_id`. |
+| 401 | `UNAUTHORIZED` | Kiểm tra `client_id`, trạng thái Publisher và quyền dùng VAAA với TelcoAds. SDK tạm ngừng gửi yêu cầu. |
+| 404 | `IDENTIFY_FAILED` | Không nhận diện được thuê bao, thường do Wi-Fi hoặc mạng khác. SDK tạm ngừng gửi yêu cầu. |
+| 503 | `SIGNAL_TIMEOUT`, `OVER_TPS` | Nguồn VAAA phản hồi chậm hoặc vượt giới hạn tần suất. SDK thử lại ở lần gọi tiếp theo. |
+| 503 | `KDD_UNAVAILABLE`, `DCR_UNAVAILABLE` | Dịch vụ khử định danh hoặc dữ liệu nhóm tạm gián đoạn. SDK thử lại ở lần gọi tiếp theo. |
+| 500 | `INTERNAL_ERROR` | Lỗi hệ thống. Nếu lỗi kéo dài, gửi `request_id` cho TelcoAds. |
+
+Chỉ HTTP 401 và 404 kích hoạt thời gian nghỉ `negativeTtlS`. Trong thời gian này, `getSid()` trả `null` ngay và không gửi yêu cầu mới. Không gọi lặp để chờ mã.

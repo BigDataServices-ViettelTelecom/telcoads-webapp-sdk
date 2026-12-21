@@ -2,14 +2,22 @@
 
 **Tiếng Việt** · [English](README.en.md) · [Hướng dẫn tích hợp đầy đủ](docs/integration-guide.md)
 
-Web SDK **v3.0.0** giúp website lấy mã khử định danh (`sid`) để gửi cùng yêu cầu quảng cáo. Backend của nền tảng mua quảng cáo (DSP) dùng mã này để kiểm tra người dùng thuộc nhóm đối tượng nào của chiến dịch.
+Web SDK **v3.1.0** lấy mã `sid` để website gửi cùng yêu cầu quảng cáo. Mỗi Publisher dùng một dịch vụ do Viettel cấu hình trên TelcoAds Portal. Dịch vụ này quyết định loại mã và API đối ứng của nền tảng mua quảng cáo (DSP).
+
+| Dịch vụ trên Portal | Cấu hình SDK | SDK lấy `sid` | Backend DSP đối ứng |
+|---|---|---|---|
+| Định danh qua VAAA | `mode: 'vaaa'` | `POST /identify` | `POST /v1/match` |
+| Khử định danh qua VAAA | `mode: 'kdd'`, `numberSource: 'vaaa'` | `POST /identify` | `POST /api/v1/matching/deidentified` |
+| Khử định danh qua VTNET | `mode: 'kdd'`, `numberSource: 'vtnet'` | `GET /ident` | `POST /api/v1/matching/deidentified` |
 
 | Việc bạn cần làm | Hướng dẫn |
 |---|---|
 | Nhúng SDK lần đầu | [Tích hợp website từng bước](docs/integration-guide.md#tích-hợp-website-với-web-sdk) |
 | Kết nối backend DSP | [Gửi mã và đọc kết quả đối ứng](docs/integration-guide.md#tích-hợp-backend-với-telcoads-api) |
-| Chuyển từ v2.0.1 | [Thay mã nhúng và cập nhật API](docs/integration-guide.md#nâng-cấp-từ-web-sdk-v201) |
+| Nâng cấp từ v2.0.1 hoặc v3.0 | [Cập nhật mã nhúng và kiểm tra API](docs/integration-guide.md#nâng-cấp-từ-v30) |
 | Kiểm tra khi không lấy được mã | [Các tình huống kiểm thử](docs/integration-guide.md#tự-kiểm-tra-sau-khi-tích-hợp) · [Tra lỗi](docs/integration-guide.md#tìm-nguyên-nhân-khi-không-có-sid) |
+
+Mã nhúng v3.0 dùng `mode: 'kdd'` và thiếu `numberSource` vẫn chạy qua VTNET. Khi đổi dịch vụ, thay toàn bộ mã nhúng bằng bản mới từ Portal và xác nhận API với DSP.
 
 ## Thử trên website
 
@@ -26,10 +34,10 @@ Không chặn hiển thị trang để chờ SDK. Xem [ví dụ giới hạn th�
 
 ## Tệp phát hành
 
-Nếu tự lưu trữ SDK, dùng [telcoads-live-sdk.min.js](dist/telcoads-live-sdk.min.js) tại tag `v3.0.0`. Giá trị kiểm tra tính toàn vẹn của tệp này là
+Nếu tự lưu trữ SDK, dùng [telcoads-live-sdk.min.js](dist/telcoads-live-sdk.min.js) tại tag `v3.1.0`. Giá trị kiểm tra tính toàn vẹn của tệp này là
 
 ```html
-integrity="sha384-n5l8MUtON6A8u6q585q38a9kLMq3gjEec1qc6AQGaSXqC6GsvhH6uPMe9E+zj/+1"
+integrity="sha384-MoCucIlysHHRiGvxGnsCNLkEWrH0qg3hSC72Z2A6SOXmNNPPDroSH6FoNnV1mJaO"
 ```
 
 [Tham số khởi tạo](docs/integration-guide.md#tham-số-init) · [Cấu hình CSP](docs/integration-guide.md#cấu-hình-csp) · [Cách SDK lưu mã](docs/integration-guide.md#hành-vi-sdk)

@@ -2,6 +2,13 @@
 
 Định dạng dựa theo [Keep a Changelog](https://keepachangelog.com/), versioning theo [SemVer](https://semver.org/).
 
+## [3.1.0] - 2026-12-21
+
+- SDK bổ sung Định danh qua VAAA và Khử định danh qua VAAA. Cả hai dùng `POST /identify`, không mở cổng xác thực.
+- Với `mode: 'kdd'`, tham số `numberSource` xác định nguồn VAAA hoặc VTNET. Mã nhúng v3.0 thiếu tham số này vẫn dùng VTNET.
+- Với VAAA, SDK tạm ngừng gửi yêu cầu sau HTTP 401 hoặc 404 trong `negativeTtlS` giây (mặc định 60). SDK kiểm tra nguồn VAAA hoặc VTNET trước khi dùng lại mã đã lưu.
+- DSP giữ `POST /v1/match` cho Định danh qua VAAA và dùng `POST /api/v1/matching/deidentified` qua DCR cho hai dịch vụ Khử định danh.
+
 ## [3.0.0] - 2026-12-21
 
 Luồng khử định danh qua nguồn VTNET. Tài liệu tích hợp bản 3.1 (21/12/2026).
