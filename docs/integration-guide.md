@@ -1,126 +1,226 @@
-# TelcoAds — Tài liệu hướng dẫn tích hợp
+# Tích hợp TelcoAds trên website và backend DSP
 
-**Phiên bản:** 3.1 (Web SDK v3.0.0, luồng khử định danh qua nguồn VTNET) · **Cập nhật:** 21/12/2026 · [English](integration-guide.en.md)
+Web SDK **v3.0.0** · Tài liệu 3.1 · 21/12/2026 · [English](integration-guide.en.md)
 
-Tài liệu này hướng dẫn đối tác tích hợp giải pháp TelcoAds vào hệ thống quảng cáo, gồm tích hợp Web SDK trên website và kết nối API từ backend.
+TelcoAds giúp nền tảng mua quảng cáo kiểm tra một lượt truy cập có phù hợp với nhóm đối tượng của chiến dịch hay không. Website lấy mã khử định danh (`sid`) từ SDK và chuyển mã cho nền tảng này. Nếu chưa có mã, website vẫn gửi yêu cầu quảng cáo như bình thường.
 
-Từ phiên bản 3.0, thuê bao được nhận diện qua cổng xác thực của nhà mạng. TelcoAds cấp `sid` là mã khử định danh đã mã hoá sẵn tập segment của người dùng và thời hạn. Mã gọi SDK phía Publisher vẫn là `TelcoAds.init()` rồi `TelcoAds.getSid()`, nhưng cấu hình `init()` lấy nguyên từ mã tích hợp trên TelcoAds Portal. Đối tác đang dùng Web SDK v2.0.1 xem mục [Nâng cấp từ Web SDK v2.0.1](#nâng-cấp-từ-web-sdk-v201).
+| Bạn phụ trách | Việc cần làm | Bắt đầu từ |
+|---|---|---|
+| Website (Publisher) | Nhúng SDK, lấy `sid` và chuyển cho nền tảng quảng cáo | [Tích hợp website](#tích-hợp-website-với-web-sdk) |
+| Máy chủ của nền tảng mua quảng cáo (DSP) | Dùng `sid` để kiểm tra người dùng thuộc nhóm đối tượng nào trong danh sách mục tiêu | [Tích hợp backend](#tích-hợp-backend-với-telcoads-api) |
+| Hệ thống đang dùng v2.0.1 | Thay mã nhúng và chuyển API trên backend | [Nâng cấp lên v3](#nâng-cấp-từ-web-sdk-v201) |
 
-## Mục lục
-
-- [Tổng quan](#tổng-quan)
-  - [Luồng nhắm quảng cáo](#luồng-nhắm-quảng-cáo)
-  - [Phân biệt các vai trò](#phân-biệt-các-vai-trò)
-- [Tích hợp Website với Web SDK](#tích-hợp-website-với-web-sdk)
-  - [Cài đặt SDK](#cài-đặt-sdk)
-  - [Nhúng và khởi tạo](#nhúng-và-khởi-tạo)
-  - [Tham số `init()`](#tham-số-init)
-  - [Hành vi SDK](#hành-vi-sdk)
-  - [Lưu ý khi tích hợp](#lưu-ý-khi-tích-hợp)
-  - [Nâng cấp từ Web SDK v2.0.1](#nâng-cấp-từ-web-sdk-v201)
-  - [Tự kiểm tra sau khi tích hợp](#tự-kiểm-tra-sau-khi-tích-hợp)
-- [Tích hợp Backend với TelcoAds API](#tích-hợp-backend-với-telcoads-api)
-  - [Quy ước chung](#quy-ước-chung)
-  - [Danh sách endpoint](#danh-sách-endpoint)
-- [Đặc tả API](#đặc-tả-api)
-  - [API Định danh — GET /ident](#api-định-danh--get-ident)
-  - [Lấy kết quả dự phòng — GET /ident/result](#lấy-kết-quả-dự-phòng--get-identresult)
-  - [API Đối ứng segment — POST /api/v1/matching/deidentified](#api-đối-ứng-segment--post-apiv1matchingdeidentified)
-- [Xử lý lỗi và retry](#xử-lý-lỗi-và-retry)
+Tra cứu nhanh · [Kiểm thử](#tự-kiểm-tra-sau-khi-tích-hợp) · [Chẩn đoán lỗi](#tìm-nguyên-nhân-khi-không-có-sid) · [Cấu hình SDK](#tra-cứu-cấu-hình-sdk) · [API định danh](#đặc-tả-api-định-danh)
 
 ## Tổng quan
 
-### Luồng nhắm quảng cáo
+Ví dụ, một chiến dịch nhắm tới ba nhóm đối tượng (segment) có mã `SEG-1001`, `SEG-1002` và `SEG-1003`.
 
-TelcoAds cung cấp 2 API cho luồng nhắm quảng cáo:
+1. **Website** gọi `TelcoAds.getSid()`. Nếu nhận được một chuỗi `sid`, website đính kèm chuỗi đó vào yêu cầu quảng cáo gửi DSP.
+2. **Backend DSP** gửi `sid` cùng ba mã nhóm mục tiêu cho TelcoAds.
+3. **TelcoAds** trả về `["SEG-1003"]` nếu chỉ nhóm thứ ba khớp và đang hoạt động. DSP dùng kết quả này để chọn quảng cáo.
 
-- **API Định danh — `GET /ident`** (gọi qua SDK): cấp mã khử định danh (`sid`) cho phiên truy cập của người dùng.
-- **API Đối ứng segment — `POST /api/v1/matching/deidentified`** (gọi từ backend của DSP): đối ứng segment chứa trong `sid` với danh sách segment mà DSP quan tâm.
+`sid` là mã khử định danh có thời hạn. TelcoAds mã hoá thông tin nhóm đối tượng và thời hạn trong mã này. Website và DSP chuyển nguyên chuỗi, không cần giải mã. Các API không trả về số thuê bao.
 
-`GET /ident/result` là API dự phòng do SDK tự gọi, đối tác không cần gọi trực tiếp.
+**Nếu không có `sid`**, website vẫn gửi yêu cầu quảng cáo. DSP bỏ qua bước kiểm tra nhóm và có thể phục vụ quảng cáo không cá nhân hoá. **Nếu đã có `sid` nhưng danh sách khớp rỗng**, DSP đã kiểm tra thành công và không có nhóm mục tiêu nào khớp. Cả hai trường hợp đều không cần gọi lại cho cùng lượt quảng cáo.
 
-```mermaid
-sequenceDiagram
-    participant B as Trình duyệt (SDK)
-    participant T as TelcoAds
-    participant G as Cổng xác thực nhà mạng
-    participant D as DSP (server)
-    B->>T: GET /ident
-    alt Đã có sid còn hạn
-        T-->>B: status = ok, ident_token (sid), ttl
-    else Chưa có sid
-        T-->>B: authorize_url, state_id
-        B->>G: mở authorize_url trong iframe ẩn
-        G->>T: nhận diện thuê bao, chuyển về TelcoAds
-        T-->>B: kết quả qua postMessage (dự phòng: GET /ident/result)
-    end
-    B->>D: ad request kèm sid
-    D->>T: POST /api/v1/matching/deidentified
-    T-->>D: matched_segment_ids
-```
+## Tích hợp website với Web SDK
 
-Các bước:
+### 1. Lấy mã nhúng cho website
 
-1. SDK gọi `GET /ident`. Nếu đã có `sid` còn hạn cho cùng Publisher và cùng mạng truy cập, TelcoAds trả `sid` ngay.
-2. Nếu chưa có, TelcoAds trả địa chỉ cổng xác thực của nhà mạng. SDK mở cổng trong iframe ẩn. Cổng nhận diện thuê bao qua mạng di động rồi chuyển về TelcoAds.
-3. TelcoAds cấp `sid` và gửi kết quả về trang Publisher qua `postMessage`. Song song đó, SDK hỏi kết quả qua `GET /ident/result`.
-4. Publisher gắn `sid` vào ad request gửi DSP. DSP gọi API đối ứng segment từ backend.
+Vào **TelcoAds Portal → Quản lý đối tác → Cấu hình dịch vụ → Cấp SDK**. Sao chép mã tích hợp của Publisher. Nếu chưa có quyền truy cập, hãy đề nghị đầu mối Viettel cung cấp mã nhúng cho đúng môi trường.
 
-Các API không trả số thuê bao hay thông tin nhận dạng trực tiếp của người dùng. `sid` được mã hoá, chỉ TelcoAds đọc được. Publisher và DSP không giải mã được nội dung `sid`.
+Trước khi dán mã, kiểm tra ba điểm sau.
 
-**Phạm vi định danh:** TelcoAds chỉ nhận diện được thuê bao di động Viettel đang dùng mạng dữ liệu di động Viettel tại Việt Nam. Người dùng qua Wi-Fi, mạng di động khác hoặc truy cập từ ngoài Việt Nam nhận kết quả `no_match`, khi đó `getSid()` trả `null`. Đây là kết quả bình thường. Khi kiểm thử từ nước ngoài, mọi lượt gọi đều trả `null`.
+- Trang chạy trên HTTPS. Khi phát triển ở máy cá nhân, có thể dùng `http://localhost`. Không mở trực tiếp tệp HTML bằng `file://`.
+- Nếu trang dùng Content Security Policy (CSP), cho phép các máy chủ trong [bảng cấu hình CSP](#cấu-hình-csp).
+- Thống nhất với DSP tên và vị trí trường chứa `sid` trong yêu cầu quảng cáo. TelcoAds không quy định trường này.
 
-### Phân biệt các vai trò
+### 2. Nhúng SDK và khởi tạo một lần
 
-| Khái niệm | Định nghĩa | Vai trò trong TelcoAds | Ví dụ |
-|---|---|---|---|
-| **Publisher** | Đơn vị sở hữu điểm tiếp xúc với người dùng. | Nhúng Web SDK. SDK gọi `GET /ident` khi người dùng truy cập website để nhận `sid`. Mỗi Publisher có `client_id` và thời hạn `sid` riêng. | Trang tin, website nội dung tích hợp SDK. |
-| **DSP** | Nền tảng phục vụ bên mua quảng cáo. | Gọi API đối ứng segment từ backend với `sid` nhận trong ad request. DSP dùng chứng chỉ và credential riêng. | Hệ thống mua quảng cáo tự động của đối tác. |
-| **Data Vendor** | Đơn vị cung cấp dữ liệu segment. | Cung cấp tập segment được mã hoá vào `sid`. Viettel gán Data Vendor cho Publisher trên Portal. | Đối tác dữ liệu của Viettel. |
-| **Site** | Một website cụ thể thuộc Publisher. | Được nhận diện bằng `site_id` trong request định danh. | Publisher A có `news.example` và `sport.example` là hai Site khác nhau. |
+Dán mã Portal trước đoạn mã gọi SDK, chẳng hạn ngay trước `</body>`. SDK là một tệp JavaScript, không cần cài thư viện hay biên dịch. Nếu đã dán mã Portal, **không dán thêm ví dụ bên dưới**.
 
-## Tích hợp Website với Web SDK
-
-Web SDK chạy trên website của Publisher để lấy `sid` khi người dùng truy cập và chuyển `sid` cùng ad request sang hệ thống Adtech/DSP.
-
-SDK là 1 file vanilla JS (khoảng 5,8 KB), không dependency, không cần build. SDK gọi `GET /ident`, khi cần thì mở cổng xác thực trong iframe ẩn, rồi trả `sid` cho trang. API đối ứng segment là luồng server-to-server của DSP, SDK không gọi.
-
-### Cài đặt SDK
-
-SDK phát hành dưới tên tệp `telcoads-live-sdk.min.js`. Địa chỉ tải tệp và giá trị `integrity` nằm sẵn trong mã tích hợp Viettel cấp cho từng Publisher trên TelcoAds Portal (**Quản lý đối tác → Cấu hình dịch vụ → Cấp SDK**). Đối tác không cần và không nên tự cấu hình Base URL hoặc môi trường.
-
-Giữ thuộc tính `integrity` để trình duyệt từ chối chạy nếu nội dung file bị thay đổi. Nếu muốn tự host, dùng đúng tệp Viettel cung cấp và giữ nguyên giá trị `integrity`.
-
-Không tự thay đổi endpoint. Không nhúng credential của DSP vào SDK hay trình duyệt. API đối ứng segment phải gọi từ backend.
-
-### Nhúng và khởi tạo
-
-Dán nguyên mã tích hợp lấy từ Portal vào trang. Ví dụ (giá trị thật lấy từ Portal):
+Ví dụ này giúp bạn đối chiếu các trường. Các giá trị trong `{{...}}` phải lấy từ Portal.
 
 ```html
 <script src="https://{{cdn-host}}/telcoads-live-sdk.min.js"
-        integrity="sha384-{{mã SRI do Portal cấp}}"
+        integrity="sha384-{{sri-from-portal}}"
         crossorigin="anonymous"></script>
 <script>
   TelcoAds.init({
-    mode: 'kdd',                       // luồng dịch vụ đã cấu hình trên Portal, giữ nguyên
-    partnerId: '{{data-vendor-id}}',   // Data Vendor, giữ nguyên
-    siteId: '{{site-id}}',             // mã website, đổi được, không chứa ký tự ~
-    clientId: '{{publisher-client-id}}', // mã Publisher do TelcoAds cấp
-    endpoint: 'https://{{api-host}}/identify' // giữ nguyên; SDK tự gọi /ident
-  });
-
-  // tại thời điểm gửi ad request:
-  TelcoAds.getSid().then(function (sid) {
-    // sid là chuỗi -> gắn vào ad request gửi Adtech/DSP
-    // sid là null  -> gửi ad request KHÔNG kèm sid (quảng cáo không cá nhân hoá)
+    mode: 'kdd',
+    partnerId: '{{data-vendor-id}}',
+    siteId: '{{site-id}}',
+    clientId: '{{publisher-client-id}}',
+    endpoint: 'https://{{api-host}}/identify'
   });
 </script>
 ```
 
-- `getSid()` không bao giờ throw hay reject. Mọi lỗi đều trả về `null` để luồng quảng cáo của Publisher không bị gián đoạn.
-- `init()` throw `TypeError` ngay khi cấu hình sai: thiếu `siteId`, `clientId` hoặc `endpoint`; `endpoint` không phải https hoặc không kết thúc bằng `/ident` hay `/identify`; `siteId` chứa ký tự `~`. Nếu cấu hình lấy từ nguồn động (biến môi trường, CMS…), nên bọc `init()` trong `try/catch`.
-- `sid` được gắn vào ad request theo đặc tả của hệ thống Adtech/DSP bạn dùng (tên trường do Adtech quy định). TelcoAds không quy định vị trí này.
+- `clientId` xác định Publisher. `siteId` phân biệt từng website của Publisher, ví dụ trang tin và trang thể thao. Không dùng ký tự `~` trong `siteId`.
+- `partnerId` là mã đơn vị cung cấp dữ liệu nhóm đối tượng (Data Vendor). Giữ nguyên `partnerId`, `mode`, `endpoint`, địa chỉ tải SDK và `integrity` theo Portal. Đuôi `/identify` là hợp lệ, SDK tự gọi `GET /ident`.
+- Nếu tự lưu trữ SDK, dùng [đúng tệp phát hành](../dist/telcoads-live-sdk.min.js) và giữ nguyên `integrity` để trình duyệt kiểm tra nội dung tệp.
+
+Thông tin xác thực của DSP chỉ dùng trên backend. Không đưa khoá bí mật hay chứng chỉ của DSP vào mã website.
+
+### 3. Gắn sid vào yêu cầu quảng cáo
+
+`getSid()` trả về một Promise. Khi có kết quả, bạn nhận được một chuỗi hoặc `null`. SDK không tự gửi yêu cầu quảng cáo cho DSP.
+
+Ví dụ dưới đây giả sử DSP nhận trường `sid` ở cấp ngoài cùng. Website cho phép chờ tối đa **200 ms** trước khi gửi quảng cáo. Đây là thời gian minh hoạ, hãy chọn giới hạn phù hợp với hệ thống của bạn.
+
+```js
+async function requestAd(slotId) {
+  const request = { slotId };
+  try {
+    const sid = await Promise.race([
+      TelcoAds.getSid(),
+      new Promise(resolve => setTimeout(() => resolve(null), 200))
+    ]);
+    if (sid) request.sid = sid;
+  } catch {
+    // SDK không tải được. Vẫn gửi yêu cầu quảng cáo bên dưới.
+  }
+  return sendAdRequest(request);
+}
+
+requestAd('banner-top');
+```
+
+Thay `sendAdRequest` bằng hàm gửi quảng cáo hiện có và dùng cấu trúc mà DSP yêu cầu. Tạo yêu cầu mới cho mỗi lượt để tránh gửi lại mã cũ.
+
+| Kết quả khi đến lúc gửi | Dữ liệu gửi DSP trong ví dụ |
+|---|---|
+| Có mã kịp thời | `{"slotId":"banner-top","sid":"{{opaque-sid}}"}` |
+| SDK trả `null`, chưa trả kịp hoặc không tải được | `{"slotId":"banner-top"}` |
+
+Hết 200 ms, website dừng chờ. SDK có thể tiếp tục chạy và lưu mã cho lượt sau. Không gửi lại quảng cáo khi mã về muộn. Với cấu hình mặc định, bạn có thể gọi `getSid()` sớm khi trang đã có `<body>` để tăng khả năng có mã kịp lúc. Không chặn hiển thị trang trong lúc chờ.
+
+### Tự kiểm tra sau khi tích hợp
+
+Có thể dùng [trang HTML mẫu](../examples/basic-website/index.html) để kiểm tra riêng bước lấy mã. Thay cấu hình mẫu bằng mã Portal rồi mở trang qua HTTPS. Để kiểm tra cả bước gửi quảng cáo, mở **DevTools → Network** trên website đã tích hợp và xem nội dung yêu cầu gửi DSP.
+
+TelcoAds hỗ trợ nhận diện thuê bao di động Viettel đang dùng dữ liệu di động Viettel tại Việt Nam. Khi đổi mạng để thử, hãy xoá mã đã lưu trên **trang thử nghiệm** rồi tải lại trang. Nếu bỏ qua bước này, SDK có thể trả mã cũ mà không gọi mạng.
+
+```js
+localStorage.removeItem('telcoads:sid');
+location.reload();
+```
+
+| Cách thử | Kết quả cần kiểm tra |
+|---|---|
+| Tắt Wi-Fi, dùng 4G/5G Viettel tại Việt Nam, mở trang lần đầu | Có `GET /ident`. Khi nhận diện thành công, SDK trả một chuỗi. Mặc định không có cửa sổ bật lên. |
+| Gọi lại `getSid()` trên cùng trang khi mã còn trong bộ nhớ đệm | Nhận lại cùng mã, không có yêu cầu định danh mới. `inspect().source` là `cache`. |
+| Xoá mã và thử qua Wi-Fi, mạng khác hoặc từ ngoài Việt Nam | Khi nhận `no_match`, SDK trả `null`. Website vẫn gửi quảng cáo, không có trường `sid`. |
+| Giả lập mạng chậm hơn giới hạn chờ của website | Mỗi vị trí quảng cáo chỉ gửi một yêu cầu cho lượt này, kể cả khi mã về sau. |
+
+### Tìm nguyên nhân khi không có sid
+
+Sau khi `getSid()` hoàn tất, chạy đoạn sau trong Console để xem kết quả gần nhất mà không in mã người dùng.
+
+```js
+const { source, status, body, error } = TelcoAdsLive.inspect();
+console.table({ source, httpStatus: status, result: body?.status,
+                error, requestId: body?.request_id });
+```
+
+| Dấu hiệu | Cách xử lý |
+|---|---|
+| `TelcoAds is not defined` | Kiểm tra thứ tự thẻ script, địa chỉ tải, `integrity` và lỗi CSP trong Console. |
+| `init()` báo `TypeError` | Đối chiếu [tham số khởi tạo](#tham-số-init) với mã Portal. Nếu lấy cấu hình động, bọc `init()` trong `try/catch` để lỗi cấu hình không làm dừng mã quảng cáo. |
+| `source` là `cache` | SDK dùng lại mã đã lưu. Các trường HTTP có thể thuộc lần gọi trước. |
+| `error` là `ORIGIN_KHONG_HOP_LE` | Kiểm tra HTTPS hoặc dùng `http://localhost` khi phát triển. SDK có thể dừng trước khi gửi yêu cầu. |
+| HTTP 401, `UNAUTHORIZED` | Kiểm tra `clientId` của Publisher, môi trường và trạng thái kích hoạt. |
+| `no_match` | Không nhận diện được thuê bao. Tiếp tục gửi quảng cáo không kèm mã. |
+| HTTP 200 nhưng chưa có mã | Nếu có `authorize_url`, SDK còn chờ xác thực. Kiểm tra iframe, CSP và `/ident/result` trong Network. |
+| Lỗi mạng, quá thời gian hoặc lỗi khác | Xem [bảng mã lỗi](#bảng-mã-lỗi-định-danh). Không tự tạo vòng lặp gọi `getSid()`. |
+
+Khi cần hỗ trợ, gửi đầu mối TelcoAds mã `request_id` của yêu cầu gặp lỗi nếu có. Bạn có thể tìm mã này trong Network hoặc `body.request_id`. Không gửi toàn bộ kết quả `inspect()`, vì có thể chứa `sid` và cấu hình tích hợp.
+
+## Tích hợp backend với TelcoAds API
+
+### 1. Chuẩn bị kết nối
+
+Backend DSP cần các thông tin sau từ Viettel. Dùng cùng một môi trường cho toàn bộ cấu hình. `DSP_CLIENT_ID` và `clientId` trên website là hai mã khác nhau.
+
+| Thông tin | Cách sử dụng |
+|---|---|
+| `TELCOADS_DCR_BASE_URL` | Địa chỉ HTTPS của dịch vụ đối ứng segment (DCR), bỏ dấu `/` cuối. |
+| `DSP_CLIENT_ID` và `DSP_CLIENT_SECRET` | Gửi qua hai header bên dưới. Lưu bí mật trong hệ thống quản lý bí mật. |
+| Chứng chỉ client do TelcoAds cấp hoặc ký và khoá riêng | Cấu hình cho HTTP client trên backend để xác thực TLS hai chiều (mTLS). |
+| Danh mục segment | Nhận qua kênh DCR. Chọn các mã mục tiêu của chiến dịch từ danh mục này. |
+
+Không đưa thông tin bí mật vào URL, mã nguồn hoặc nhật ký. Không ghi `sid` vào nhật ký hay chuyển cho hệ thống phân tích bên thứ ba.
+
+### 2. Gửi sid và danh sách nhóm mục tiêu
+
+Nếu yêu cầu quảng cáo không có `sid` hoặc chiến dịch không có nhóm mục tiêu, bỏ qua bước này. Nếu có đủ dữ liệu, gọi API đối ứng segment từ backend qua mTLS. Thay các giá trị trong `{{...}}` bằng giá trị thực khi gửi.
+
+```http
+POST /api/v1/matching/deidentified HTTP/1.1
+Host: {{dcr-host}}
+X-Client-Id: {{dsp-client-id}}
+X-Client-Secret: {{dsp-client-secret}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "sid": "{{opaque-sid}}",
+  "segment_ids": ["SEG-1001", "SEG-1002", "SEG-1003"]
+}
+```
+
+Gửi JSON UTF-8 đến `{{TELCOADS_DCR_BASE_URL}}/api/v1/matching/deidentified`. Cả hai trường đều bắt buộc.
+
+- `sid` là chuỗi còn hạn do website chuyển sang. Giữ nguyên giá trị nhận được từ `getSid()`.
+- `segment_ids` là mảng chuỗi có ít nhất một phần tử. Mỗi mã có dạng `SEG-n` và phải tồn tại trong danh mục. Ba mã ở ví dụ trên chỉ dùng để minh hoạ.
+
+### 3. Đọc kết quả và chọn quảng cáo
+
+Khi thành công, TelcoAds trả HTTP 200 và `success: true`. Đọc mảng **`data.matched_segment_ids`**. Mỗi mã trong mảng phải đồng thời có trong `sid`, nằm trong danh sách bạn gửi và đang hoạt động.
+
+```json
+{
+  "success": true,
+  "error_code": "SUCCESS",
+  "error_message": "",
+  "data": {
+    "matched_segment_ids": ["SEG-1003"],
+    "server_time": "{{server-time}}"
+  }
+}
+```
+
+Với kết quả này, DSP chỉ dùng `SEG-1003` để xét điều kiện của chiến dịch. `server_time` là thời điểm máy chủ xử lý yêu cầu.
+
+| Kết quả | DSP làm gì tiếp theo? |
+|---|---|
+| `success: true`, có mã khớp | Xét các nhóm khớp theo điều kiện chiến dịch. |
+| `success: true`, mảng rỗng `[]` | Không có nhóm mục tiêu phù hợp. Tiếp tục luồng quảng cáo không dùng các nhóm này. |
+| `success: false` | Không có `data`. Xử lý theo `error_code` trong bảng dưới. Nội dung `error_message` có thể thay đổi. |
+
+### Xử lý lỗi và retry
+
+| HTTP | `error_code` | Nguyên nhân thường gặp | Xử lý |
+|---|---|---|---|
+| 400 | `INVALID_INPUT` | JSON sai, thiếu dữ liệu hoặc mã nhóm sai định dạng hay không tồn tại. | Sửa yêu cầu, không gửi lại cùng dữ liệu. |
+| 400 | `SID_INVALID` | `sid` sai định dạng hoặc đã bị sửa đổi. | Không gửi lại. |
+| 401 / 403 | `CALLER_UNAUTHORIZED` | Sai thông tin xác thực, chứng chỉ không khớp hoặc tài khoản thiếu quyền DSP. | Kiểm tra mã DSP, khoá bí mật, chứng chỉ và môi trường. Không gửi lại. |
+| 403 | `PARTNER_NOT_ALLOWED` | Đối tác trong `sid` không hoạt động hoặc DSP không được phép đối ứng cho đối tác này. | Không gửi lại. Liên hệ TelcoAds. |
+| 404 | `SID_NOT_FOUND` | `sid` đã hết hạn. | Bỏ qua bước đối ứng. Không gửi lại mã cũ. |
+| 429 | `RATE_LIMITED` | Vượt giới hạn số lượt gọi của DSP. | Thử lại có giới hạn, tăng dần thời gian chờ. |
+| 500 | `INTERNAL_ERROR` | Lỗi hệ thống. | Thử lại có giới hạn, tăng dần thời gian chờ. Không thành công thì dùng luồng không cá nhân hoá. |
+
+Chỉ thử lại với `RATE_LIMITED` và `INTERNAL_ERROR` khi còn đủ thời gian xử lý quảng cáo. Ví dụ, thử lại tối đa ba lần, tăng dần thời gian chờ quanh 100, 300 và 900 ms, có thêm độ lệch ngẫu nhiên. Nếu sắp hết thời gian, dừng ngay và tiếp tục luồng quảng cáo không cá nhân hoá.
+
+## Nâng cấp từ Web SDK v2.0.1
+
+1. **Website** lấy mã mới từ Portal. Gỡ cả `telcoads-sdk-v2.min.js` và `init()` cũ trước khi nhúng `telcoads-live-sdk.min.js`. Hai phiên bản dùng chung biến toàn cục `TelcoAds`.
+2. Giữ cách gọi `TelcoAds.getSid()`. Dùng `endpoint` của Portal thay cho `identUrl`. Nếu từng đặt `authTimeoutMs`, xem lại `vtnetTimeoutMs`. Bỏ `negativeTtlS` và `debug`. SDK v3 không lưu kết quả âm.
+3. **DSP** chuyển từ `POST /v1/match` sang [API đối ứng qua mTLS](#tích-hợp-backend-với-telcoads-api). Nhận danh mục segment qua kênh DCR thay cho `GET /v1/segments`. Mã mới chứa sẵn nhóm đối tượng và thời hạn. Kết quả định danh dùng `ttl` (số giây còn lại) thay cho `expire_time` (thời điểm hết hạn).
+4. Kiểm tra CSP và [thử lại trên website](#tự-kiểm-tra-sau-khi-tích-hợp). Xác nhận DSP nhận được mã mới và đọc được cả trường hợp có nhóm khớp lẫn mảng rỗng.
+
+## Tra cứu cấu hình SDK
 
 ### Tham số `init()`
 
@@ -128,121 +228,68 @@ Dán nguyên mã tích hợp lấy từ Portal vào trang. Ví dụ (giá trị 
 |---|---|---|---|
 | `siteId` | Có | — | Mã website. Không chứa ký tự `~`. |
 | `clientId` | Có | — | Mã Publisher do TelcoAds cấp. Sai hoặc chưa kích hoạt sẽ nhận `401`. |
-| `endpoint` | Có | — | URL máy chủ định danh, https, kết thúc bằng `/ident` hoặc `/identify` (theo mã nhúng Portal). SDK luôn gọi `GET /ident` trên máy chủ này. Đuôi `/identify` trong mã Portal không phải API `POST /identify` của SDK v1 đã ngừng. |
+| `endpoint` | Có | — | URL máy chủ định danh, HTTPS, kết thúc bằng `/ident` hoặc `/identify` (theo mã nhúng Portal). SDK luôn gọi `GET /ident` trên máy chủ này. Đuôi `/identify` trong mã Portal không phải API `POST /identify` của SDK v1 đã ngừng. |
 | `mode`, `partnerId` | Theo mã Portal | — | Giữ nguyên như mã tích hợp. |
 | `channelType` | Không | `website` | `website` hoặc `app`. |
 | `timeoutMs` | Không | `15000` | Thời gian chờ tối đa của request `/ident`. Quá thời gian SDK trả `null`. |
-| `vtnetTimeoutMs` | Không | `120000` | Thời gian chờ tối đa kết quả xác thực qua cổng nhà mạng. Xem lưu ý về thời gian chờ ở [Lưu ý khi tích hợp](#lưu-ý-khi-tích-hợp). |
+| `vtnetTimeoutMs` | Không | `120000` | Thời gian chờ tối đa kết quả xác thực qua cổng nhà mạng. Xem [Hành vi SDK](#hành-vi-sdk). |
 | `popup` | Không | `false` | `false`: mở cổng xác thực trong iframe ẩn, không cần thao tác của người dùng. `true`: mở trong cửa sổ bật lên, khi đó phải gọi `getSid()` trong thao tác bấm. |
 | `onAuthUrl` | Không | — | Chỉ dùng khi `popup: true`. Hàm nhận URL cổng xác thực khi trình duyệt chặn cửa sổ bật lên, để trang tự hiện liên kết cho người dùng bấm. |
 | `apiKey` | Không | — | Khoá gói dịch vụ API Gateway do Viettel cấp (nếu có). Giá trị công khai, không phải mật khẩu. |
 
+### Cấu hình CSP
+
+Nếu website có CSP, thêm các máy chủ do Viettel cung cấp cho đúng môi trường vào các chỉ thị tương ứng.
+
+| Chỉ thị | Máy chủ cần cho phép |
+|---|---|
+| `script-src` | Nơi tải tệp SDK |
+| `connect-src` | Máy chủ định danh TelcoAds |
+| `frame-src` | Cổng xác thực nhà mạng và máy chủ định danh TelcoAds |
+
 ### Hành vi SDK
 
-- `sid` và thời hạn được lưu ở localStorage khoá `telcoads:sid`. Thời hạn tính theo `ttl` máy chủ trả (số giây `sid` còn hiệu lực). SDK tự trừ hao 5 giây trước hạn và tự định danh lại khi hết hạn, hoặc khi bản ghi thuộc site, Publisher hay cấu hình khác.
-- Nhiều ad slot cùng gọi `getSid()` chỉ sinh 1 phiên định danh (single-flight).
-- Khi đã có sẵn kết quả, `/ident` trả `sid` ngay mà không cần qua cổng xác thực.
-- Trường hợp còn lại, SDK mở cổng xác thực trong iframe ẩn (hoặc cửa sổ bật lên khi `popup: true`) và nhận kết quả qua `postMessage`. SDK chỉ chấp nhận thông điệp từ đúng máy chủ TelcoAds và đúng mã phiên. Song song đó, SDK hỏi kết quả qua `/ident/result` mỗi 1,5 giây, phòng khi thông điệp bị chặn hoặc bị mất.
-- Không định danh được (`no_match`: Wi-Fi, ngoài mạng Viettel), sai `clientId` (401) hoặc lỗi tạm (429, 5xx, timeout, lỗi mạng): trả `null`, không ghi vào localStorage. Lần gọi `getSid()` sau sẽ thử lại.
-- Nguyên nhân lần gọi gần nhất xem bằng `TelcoAdsLive.inspect()` (các trường `source`, `status`, `error`).
-- Trình duyệt chặn localStorage (chế độ riêng tư, hết quota): SDK tự chuyển sang bộ nhớ tạm trong phiên trang.
-- SDK chỉ đi luồng VTNET, không gọi `POST /identify`.
+- SDK lưu mã trong bộ nhớ của trang và trong `localStorage` với khoá `telcoads:sid`. Khi trình duyệt chặn lưu trữ, SDK vẫn dùng được bộ nhớ của trang.
+- Viettel cấu hình thời hạn mã theo Publisher, từ 60 đến 86.400 giây, mặc định 300 giây. SDK dựa vào `ttl` và ngừng dùng mã trong bộ nhớ đệm trước hạn 5 giây. Lần gọi sau sẽ yêu cầu mã khi cần.
+- SDK kiểm tra website, Publisher, địa chỉ định danh, kênh và khoá API trước khi dùng lại mã đã lưu. Nhiều vị trí quảng cáo gọi đồng thời trên cùng trang sẽ dùng chung một lần định danh.
+- Khi định danh thất bại, SDK trả `null` và không lưu kết quả này. Lần gọi sau có thể phát sinh yêu cầu mới.
+- Khi chưa có mã, thời gian chờ có thể gồm cả `timeoutMs` cho yêu cầu ban đầu và `vtnetTimeoutMs` cho bước xác thực. Phiên xác thực mặc định kéo dài 120 giây. Tăng thời gian chờ không kéo dài phiên.
 
-### Lưu ý khi tích hợp
+## Đặc tả API định danh
 
-- Trang nhúng SDK phải chạy HTTPS. TelcoAds từ chối (400) request định danh từ trang `http://`, trừ `http://localhost` để phát triển.
-- Lần đầu chưa có `sid`, SDK tự mở cổng xác thực trong iframe ẩn: không cần thao tác bấm, có thể gọi `getSid()` ngay khi tải trang. Chỉ khi dùng `popup: true` mới phải gọi trong thao tác bấm (click/tap), và nên truyền `onAuthUrl` để tự hiện liên kết khi cửa sổ bị chặn.
-- Thời gian chờ: trường hợp chậm nhất, `getSid()` trả kết quả sau khoảng `timeoutMs` cộng thời gian xác thực qua cổng nhà mạng (tối đa `vtnetTimeoutMs`). Khi `sid` còn hạn, `getSid()` trả ngay. Không chặn hiển thị trang để chờ `getSid()`.
-- Phiên định danh hết hạn sau 120 giây (`expire_in`) và kết quả chỉ được giữ 60 giây. Đặt `vtnetTimeoutMs` lớn hơn 120000 không giúp lấy thêm kết quả. Có thể đặt thấp hơn mặc định cho vừa ngân sách thời gian của luồng quảng cáo.
-- Nếu website dùng Content-Security-Policy, bổ sung `script-src` tới máy chủ CDN của SDK và `connect-src` tới máy chủ định danh TelcoAds. Cổng xác thực mở trong iframe ẩn nên cần thêm `frame-src` tới máy chủ cổng xác thực nhà mạng (Viettel cung cấp theo môi trường) và máy chủ định danh TelcoAds.
-- Gỡ Web SDK v2.0.1 (`telcoads-sdk-v2.min.js`) khỏi trang trước khi nhúng bản này. Hai bản dùng chung biến toàn cục `TelcoAds`.
-- Không nhúng credential DSP vào trang web. API đối ứng segment luôn gọi từ backend.
-- Thời hạn `sid` do Viettel cấu hình cho từng Publisher (60 đến 86.400 giây, mặc định 300 giây). Hết hạn thì không dùng được để đối ứng segment.
-- Coi `sid = null` là trạng thái bình thường (người dùng dùng Wi-Fi, ngoài mạng Viettel…): vẫn gửi ad request, chỉ là không có dữ liệu segment.
+Phần này giúp bạn đọc các yêu cầu trong tab Network. **SDK tự gọi cả hai API dưới đây.** Website chỉ cần gọi `getSid()`.
 
-### Nâng cấp từ Web SDK v2.0.1
-
-| Hạng mục | v2.0.1 | v3.0 (khử định danh) |
-|---|---|---|
-| File | `dist/telcoads-sdk-v2.min.js` (jsDelivr) | `telcoads-live-sdk.min.js`, địa chỉ và `integrity` trong mã tích hợp Portal |
-| Loại `sid` | Mã định danh phiên, tra segment ở máy chủ | Mã khử định danh chứa sẵn tập segment và thời hạn |
-| Cổng xác thực | iframe ẩn | iframe ẩn (mặc định); `popup: true` để mở cửa sổ bật lên |
-| Tham số `init()` | `siteId`, `clientId`, `identUrl`, `timeoutMs`, `authTimeoutMs`, `negativeTtlS`, `debug` | `mode`, `partnerId`, `siteId`, `clientId`, `endpoint` (theo Portal); tuỳ chọn `timeoutMs`, `vtnetTimeoutMs`, `popup`, `onAuthUrl`, `apiKey`, `channelType` |
-| Thời hạn trong kết quả | `expire_time` (Unix time, giây) | `ttl` (số giây còn lại); hạn thật nằm trong `sid` |
-| Thời hạn `sid` | Cố định 300 giây | Theo từng Publisher (60 đến 86.400 giây, mặc định 300) |
-| Ghi nhớ kết quả âm | `negativeTtlS`, tạm dừng 10 giây khi lỗi tạm | Không ghi nhớ; lần gọi sau thử lại |
-| Đối ứng segment | `POST /v1/match` | `POST /api/v1/matching/deidentified` (DCR, mTLS) |
-| Danh mục segment | `GET /v1/segments` | Viettel cung cấp cho DSP theo kênh DCR |
-
-Các bước nâng cấp:
-
-1. Lấy mã tích hợp mới trên TelcoAds Portal (hoặc nhận từ Viettel).
-2. Gỡ thẻ `<script>` của `telcoads-sdk-v2.min.js` và đoạn `init()` cũ, dán nguyên mã tích hợp mới.
-3. Kiểm tra Content-Security-Policy (nếu có) theo mục [Lưu ý khi tích hợp](#lưu-ý-khi-tích-hợp).
-4. Báo DSP chuyển sang [API đối ứng segment mới](#api-đối-ứng-segment--post-apiv1matchingdeidentified).
-
-### Tự kiểm tra sau khi tích hợp
-
-| Tình huống | Kết quả mong đợi |
-|---|---|
-| Mở trang bằng 4G/5G Viettel (điện thoại tắt Wi-Fi), gọi `getSid()` | Không có cửa sổ nào hiện ra. `getSid()` trả về một chuỗi `sid` (khác `null`). |
-| Gọi lại `getSid()` khi `sid` còn hạn | Trả cùng `sid`, không phát sinh request mạng. `TelcoAdsLive.inspect().source` là `cache`. |
-| Mở trang bằng Wi-Fi hoặc mạng khác | `getSid()` trả `null`. Trang và quảng cáo vẫn hoạt động bình thường. |
-| `clientId` sai | `getSid()` trả `null`. `TelcoAdsLive.inspect().error` là `UNAUTHORIZED`. |
-
-Sau khi sửa cấu hình, xoá kết quả SDK đã nhớ bằng `localStorage.removeItem("telcoads:sid")` rồi tải lại trang. Khi cần TelcoAds hỗ trợ, gửi kèm `request_id` (trong response ở tab Network của DevTools hoặc `TelcoAdsLive.inspect().body`).
-
-## Tích hợp Backend với TelcoAds API
-
-Phần này áp dụng cho DSP gọi API đối ứng segment từ backend. Điền các giá trị sau theo môi trường TelcoAds cấp:
-
-| Biến | Ví dụ | Ghi chú |
-|---|---|---|
-| `TELCOADS_DCR_BASE_URL` | `https://{{dcr-host}}` | Base URL API đối ứng segment theo môi trường. Không thêm dấu `/` ở cuối. |
-| `DSP_CLIENT_ID` | `{{dsp-client-id}}` | Mã DSP do TelcoAds cấp. |
-| `DSP_CLIENT_SECRET` | `{{dsp-client-secret}}` | Bí mật DSP. Lưu trong secret manager, không đưa vào mã nguồn hay log. |
-| Chứng chỉ client (mTLS) | tệp chứng chỉ và khoá riêng | Do TelcoAds cấp hoặc ký; dùng khi kết nối TLS tới API đối ứng segment. |
-
-### Quy ước chung
-
-- Giao tiếp qua HTTPS. Request và response dùng JSON UTF-8. API đối ứng segment yêu cầu thêm xác thực TLS hai chiều (mTLS).
-- Với POST, gửi header `Content-Type: application/json` và `Accept: application/json`.
-- Dùng đúng base URL TelcoAds đã cấp. Credential giữa các môi trường không hoán đổi được.
-- `sid` có thời hạn theo cấu hình từng Publisher (mặc định 300 giây). Hết hạn thì không dùng được để đối ứng segment.
-
-API định danh trả lỗi theo dạng JSON:
-
-```json
-{
-  "error_code": "INVALID_INPUT",
-  "error_message": "Dữ liệu đầu vào không hợp lệ",
-  "request_id": "04622c5a1a2c427783c100e6e77ea65c"
-}
+```mermaid
+sequenceDiagram
+    participant W as Website
+    participant S as Web SDK
+    participant T as TelcoAds
+    participant G as Cổng nhà mạng
+    W->>S: getSid()
+    alt Còn mã trong bộ nhớ đệm
+        S-->>W: sid
+    else Cần định danh
+        S->>T: GET /ident
+        alt Có kết quả ngay
+            T-->>S: ok hoặc no_match
+        else Cần xác thực
+            T-->>S: authorize_url và state_id
+            S->>G: Mở iframe ẩn
+            par Xác thực
+                G-->>T: Chuyển hướng về TelcoAds
+                T-->>S: postMessage
+            and Lấy kết quả dự phòng
+                S->>T: GET /ident/result
+                T-->>S: pending hoặc kết quả
+            end
+        end
+        S-->>W: sid hoặc null
+    end
 ```
-
-API đối ứng segment trả kết quả trong khung chung: `success`, `error_code`, `error_message`, `data` (chỉ có khi thành công).
-
-Nội dung `error_message` có thể thay đổi mà không báo trước. `error_code` là mã để ứng dụng xử lý. `request_id` dùng khi cần TelcoAds hỗ trợ tra soát.
-
-### Danh sách endpoint
-
-| API | Ai gọi | Mục đích | Xác thực |
-|---|---|---|---|
-| `GET /ident` | SDK của Publisher | Mở phiên định danh qua cổng xác thực, hoặc trả `sid` ngay khi đã có sẵn kết quả | `client_id` Publisher hợp lệ + Origin |
-| `GET /ident/result` | SDK của Publisher | Lấy kết quả định danh khi không nhận được `postMessage` (dự phòng) | Đúng Origin và nonce của phiên |
-| `POST /api/v1/matching/deidentified` | DSP phía server | Đối ứng segment trong `sid` với segment mục tiêu | mTLS + credential DSP; `sid` còn hợp lệ |
-
-## Đặc tả API
 
 ### API Định danh — GET /ident
 
-Mở một phiên định danh cho lượt truy cập. SDK tự thực hiện toàn bộ phần này. Nội dung dưới đây giúp đối tác hiểu luồng, kiểm tra khi tích hợp và đối soát khi có sự cố. Thành công không đồng nghĩa người dùng chắc chắn có segment phù hợp. Kết quả segment lấy ở API đối ứng segment.
-
-Luồng gồm ba bước:
-
-1. SDK gọi `GET /ident`.
-2. SDK mở `authorize_url` của cổng xác thực trong iframe ẩn (hoặc cửa sổ bật lên khi `popup: true`). Cổng xác thực nhận diện thuê bao rồi chuyển hướng về TelcoAds.
-3. TelcoAds gửi kết quả về trang Publisher qua `postMessage`, đồng thời giữ kết quả 60 giây để SDK lấy qua `GET /ident/result` nếu cần.
+Khi không dùng được mã trong bộ nhớ đệm, SDK gọi API này. Nếu máy chủ đã có mã còn hạn cho cùng Publisher và mạng truy cập, nó có thể trả mã ngay.
 
 #### Endpoint
 
@@ -262,9 +309,9 @@ GET {{TELCOADS_BASE_URL}}/ident?site_id={{site-id}}&client_id={{publisher-client
 
 #### Tham số query
 
-| Trường | Kiểu | Bắt buộc | Validation | Mô tả |
+| Trường | Kiểu | Bắt buộc | Điều kiện | Mô tả |
 |---|---|---|---|---|
-| `site_id` | string | Có | Không rỗng; không chứa ký tự `~` | Mã website Publisher. |
+| `site_id` | string | Có | Không rỗng. Không chứa ký tự `~` | Mã website Publisher. |
 | `client_id` | string | Có | Publisher đang hoạt động, có dịch vụ khử định danh nguồn VTNET | Mã Publisher được TelcoAds cấp. |
 | `nonce` | string | Có | Đúng 24 ký tự hex | Mã ngẫu nhiên của phiên do SDK sinh, dùng để khớp kết quả với đúng phiên đã mở. |
 | `channel_type` | string | Không | `website` hoặc `app` | Kênh truy cập. |
@@ -273,11 +320,11 @@ GET {{TELCOADS_BASE_URL}}/ident?site_id={{site-id}}&client_id={{publisher-client
 GET /ident?site_id=news.vn&client_id={{publisher-client-id}}&nonce=9f2c4a7be01d35c68a4b17e2&channel_type=website
 ```
 
-#### Response thành công — 200 OK
+#### Phản hồi thành công — 200 OK
 
-Có hai dạng response 200.
+Kiểm tra trường `status` để phân biệt hai dạng phản hồi.
 
-**Dạng 1 — cần qua cổng xác thực** (không có trường `status`):
+**Dạng 1 — Không có `status`.** SDK cần mở cổng xác thực.
 
 | Trường | Kiểu | Mô tả |
 |---|---|---|
@@ -299,11 +346,11 @@ Có hai dạng response 200.
 }
 ```
 
-**Dạng 2 — có kết quả ngay** (có trường `status`): kết quả `ok` (đã có `sid` còn hạn) hoặc `no_match` được trả ngay. Cấu trúc giống mục [Kết quả định danh](#kết-quả-định-danh), không cần qua cổng xác thực.
+**Dạng 2 — Có `status`.** Kết quả `ok` (đã có `sid` còn hạn) hoặc `no_match` được trả ngay. Cấu trúc giống mục [Kết quả định danh](#kết-quả-định-danh), không cần qua cổng xác thực.
 
 #### Kết quả định danh
 
-Sau khi cổng xác thực xử lý xong, TelcoAds gửi một đối tượng JSON về trang Publisher bằng `postMessage`. Cùng đối tượng này được trả ở response dạng 2 của `/ident` và ở `/ident/result`.
+SDK chỉ nhận thông điệp từ đúng máy chủ TelcoAds, có đúng `source` và `nonce` của phiên. Sau khi cổng xác thực xử lý xong, TelcoAds gửi một đối tượng JSON về trang Publisher bằng `postMessage`. Cùng đối tượng này được trả trong phản hồi dạng 2 của `/ident` và ở `/ident/result`.
 
 | Trường | Kiểu | Mô tả |
 |---|---|---|
@@ -329,24 +376,34 @@ Sau khi cổng xác thực xử lý xong, TelcoAds gửi một đối tượng J
 }
 ```
 
-`no_match` không phải lỗi. Đó là kết quả hợp lệ khi người dùng không thuộc phạm vi định danh. Hãy rẽ sang quảng cáo không cá nhân hoá.
+`no_match` không phải lỗi. Đó là kết quả hợp lệ khi người dùng không thuộc phạm vi định danh. Tiếp tục với quảng cáo không cá nhân hoá.
 
-#### Bảng mã lỗi
+#### Bảng mã lỗi định danh
 
-Lỗi trả bằng mã HTTP của `GET /ident` và `GET /ident/result`:
+Máy chủ định danh trả lỗi dưới dạng JSON như ví dụ sau.
+
+```json
+{
+  "error_code": "INVALID_INPUT",
+  "error_message": "Dữ liệu đầu vào không hợp lệ",
+  "request_id": "04622c5a1a2c427783c100e6e77ea65c"
+}
+```
+
+Các mã HTTP dưới đây áp dụng cho `GET /ident` và `GET /ident/result`.
 
 | HTTP | `error_code` | Nguyên nhân thường gặp | Xử lý |
 |---|---|---|---|
-| 400 | `INVALID_INPUT` | Thiếu hoặc rỗng `site_id`, `client_id`; `site_id` chứa ký tự `~`; `nonce` không phải 24 ký tự hex; trang gọi không phải HTTPS (thiếu hoặc sai header Origin). | Sửa tích hợp, không retry cùng dữ liệu. |
+| 400 | `INVALID_INPUT` | Thiếu hoặc rỗng `site_id`, `client_id`. `site_id` chứa ký tự `~`. `nonce` không phải 24 ký tự hex. Trang gọi không phải HTTPS (thiếu hoặc sai header Origin). | Sửa tích hợp, không gửi lại cùng dữ liệu. |
 | 401 | `UNAUTHORIZED` | `client_id` không tồn tại, không hoạt động hoặc không có quyền Publisher. | Kiểm tra clientId và môi trường. Liên hệ TelcoAds nếu cần. |
-| 400 | `STATE_INVALID` | Gọi `/ident/result` từ trang gốc khác hoặc `nonce` khác phiên đã mở. | Không retry. |
-| 400 | `STATE_EXPIRED` | `/ident/result`: phiên định danh quá hạn (mặc định 120 giây) hoặc kết quả đã được đọc. | Dừng hỏi; SDK trả `null`. |
+| 400 | `STATE_INVALID` | Gọi `/ident/result` từ trang gốc khác hoặc `nonce` khác phiên đã mở. | Không gửi lại. |
+| 400 | `STATE_EXPIRED` | `/ident/result`: phiên định danh quá hạn (mặc định 120 giây) hoặc kết quả đã được đọc. | Phiên cũ không còn kết quả để lấy. Không tự gọi lại. |
 | 404 | `IDENT_DISABLED` | Luồng định danh chưa được bật ở môi trường đang gọi. | Liên hệ TelcoAds. |
 | 503 | `KDD_UNAVAILABLE` | Publisher chưa được bật dịch vụ khử định danh nguồn VTNET. | Liên hệ TelcoAds. |
-| 429 | `RATE_LIMIT_EXCEEDED` | Vượt quá số lượng request định danh cho phép. | SDK trả `null`; lần gọi sau thử lại. |
+| 429 | `RATE_LIMIT_EXCEEDED` | Vượt quá số lượng request định danh cho phép. | SDK trả `null`. Lần gọi sau thử lại. |
 | 500 | `INTERNAL_ERROR` | Lỗi hệ thống. | SDK trả `null`. Ghi nhận `request_id` và liên hệ Viettel khi lỗi kéo dài. |
 
-Lỗi nằm trong Kết quả định danh (`status = error`):
+Khi kết quả định danh có `status = error`, xem các mã sau.
 
 | `error_code` | Nguyên nhân thường gặp |
 |---|---|
@@ -355,11 +412,11 @@ Lỗi nằm trong Kết quả định danh (`status = error`):
 | `STATE_INVALID` | Phiên định danh không hợp lệ (khác mạng truy cập hoặc đối tác so với lúc mở phiên). |
 | `INTERNAL_ERROR` | Lỗi hệ thống. |
 
-SDK tự xử lý các lỗi trên và luôn trả `null`, đối tác không cần tự xử lý. Khi cần hỗ trợ, gửi kèm `request_id` cho TelcoAds.
+Nếu không nhận được mã hợp lệ, SDK trả `null`. Khi cần hỗ trợ, gửi kèm `request_id` cho TelcoAds.
 
 ### Lấy kết quả dự phòng — GET /ident/result
 
-Dùng khi trang không nhận được `postMessage` (iframe hoặc cửa sổ bị chặn, mất thông điệp…). Kết quả được giữ 60 giây, chỉ đọc được một lần và chỉ trả cho đúng trang gốc (Origin) cùng `nonce` đã mở phiên. SDK tự thực hiện bước này: hỏi mỗi 1,5 giây ngay từ khi mở cổng xác thực, dừng khi có kết quả.
+SDK gọi API này song song với việc chờ `postMessage` để dự phòng khi thông điệp bị mất. Kết quả được giữ 60 giây, chỉ đọc được một lần và chỉ trả cho đúng trang gốc (Origin) cùng `nonce` đã mở phiên. SDK kiểm tra định kỳ mỗi 1,5 giây trong khi chờ kết quả xác thực.
 
 #### Endpoint
 
@@ -369,15 +426,15 @@ GET {{TELCOADS_BASE_URL}}/ident/result?state_id={{state-id}}&nonce={{nonce}}&cha
 
 #### Tham số query
 
-| Trường | Kiểu | Bắt buộc | Validation | Mô tả |
+| Trường | Kiểu | Bắt buộc | Điều kiện | Mô tả |
 |---|---|---|---|---|
 | `state_id` | string | Có | Đúng giá trị nhận từ `/ident` | Mã phiên định danh. |
 | `nonce` | string | Có | Trùng `nonce` đã gửi ở `/ident` | Mã ngẫu nhiên của phiên. |
 | `channel_type` | string | Không | `website` hoặc `app` | Kênh truy cập, trùng giá trị đã gửi ở `/ident`. SDK tự gửi. |
 
-#### Response thành công — 200 OK
+#### Phản hồi thành công — 200 OK
 
-Response là đối tượng [Kết quả định danh](#kết-quả-định-danh), trong đó `status` có thêm giá trị `pending`: chưa có kết quả, hỏi lại sau. Phiên đã hết hạn hoặc kết quả đã được đọc trả HTTP 400 `STATE_EXPIRED`, dừng hỏi.
+Phản hồi là đối tượng [Kết quả định danh](#kết-quả-định-danh), trong đó `status` có thêm giá trị `pending`: chưa có kết quả, hỏi lại sau. Phiên đã hết hạn hoặc kết quả đã được đọc trả HTTP 400 `STATE_EXPIRED`, không cần tự gọi lại.
 
 ```json
 {
@@ -389,83 +446,4 @@ Response là đối tượng [Kết quả định danh](#kết-quả-định-dan
 }
 ```
 
-Mã lỗi HTTP: xem [Bảng mã lỗi](#bảng-mã-lỗi) của API Định danh.
-
-### API Đối ứng segment — POST /api/v1/matching/deidentified
-
-DSP phía server dùng API này để kiểm tra segment nào trong danh sách mục tiêu khớp với người dùng đang có `sid`. API chỉ trả các segment vừa có trong `sid`, vừa nằm trong danh sách gửi lên, vừa đang hoạt động.
-
-Không gọi endpoint này trực tiếp từ trình duyệt: đây là luồng server-to-server. Không ghi `sid` vào log hay gửi sang hệ thống phân tích bên thứ ba.
-
-#### Endpoint và xác thực
-
-```
-POST {{TELCOADS_DCR_BASE_URL}}/api/v1/matching/deidentified
-X-Client-Id: {{dsp-client-id}}
-X-Client-Secret: {{dsp-client-secret}}
-Content-Type: application/json
-```
-
-Kết nối dùng TLS hai chiều (mTLS) với chứng chỉ client của DSP. Chỉ credential đăng ký với vai trò DSP mới gọi được endpoint này. Không truyền `client_secret` qua query string hay log ứng dụng.
-
-#### Body request
-
-| Trường | Kiểu | Bắt buộc | Validation | Mô tả |
-|---|---|---|---|---|
-| `sid` | string | Có | Không rỗng; là `sid` TelcoAds đã cấp và còn hiệu lực | Giá trị nhận từ `TelcoAds.getSid()` (trường `ident_token` của API Định danh). |
-| `segment_ids` | array\<string\> | Có | Danh sách không rỗng, mỗi mã dạng `SEG-n` và có trong danh mục | Các mã segment cần đối ứng. |
-
-```json
-{
-  "sid": "{{opaque-sid}}",
-  "segment_ids": ["SEG-1001", "SEG-1002", "SEG-1003"]
-}
-```
-
-#### Response thành công — 200 OK
-
-| Trường | Kiểu | Mô tả |
-|---|---|---|
-| `success` | boolean | `true` khi thành công. |
-| `error_code` | string | `SUCCESS` khi thành công. |
-| `error_message` | string | Chuỗi rỗng khi thành công. |
-| `data.matched_segment_ids` | array\<string\> | Các segment khớp. Mảng rỗng là kết quả hợp lệ: người dùng không thuộc segment nào bạn yêu cầu. |
-| `data.server_time` | string | Thời điểm máy chủ xử lý. |
-
-```json
-{
-  "success": true,
-  "error_code": "SUCCESS",
-  "error_message": "",
-  "data": {
-    "matched_segment_ids": ["SEG-1003"],
-    "server_time": "{{server-time}}"
-  }
-}
-```
-
-#### Bảng mã lỗi
-
-Khi lỗi: `success = false`, không có `data`.
-
-| HTTP | `error_code` | Nguyên nhân thường gặp | Xử lý |
-|---|---|---|---|
-| 400 | `INVALID_INPUT` | JSON không hợp lệ; thiếu hoặc rỗng `sid`, `segment_ids`; mã segment sai dạng hoặc không tồn tại. | Sửa request, không retry cùng dữ liệu. |
-| 400 | `SID_INVALID` | `sid` sai định dạng hoặc đã bị sửa đổi. | Không retry. |
-| 401 / 403 | `CALLER_UNAUTHORIZED` | Thiếu hoặc sai credential, chứng chỉ không khớp, credential không có vai trò DSP. | Kiểm tra credential, chứng chỉ và môi trường; không retry. |
-| 403 | `PARTNER_NOT_ALLOWED` | Đối tác trong `sid` không hoạt động hoặc DSP không được phép đối ứng cho đối tác này. | Không retry; liên hệ TelcoAds. |
-| 404 | `SID_NOT_FOUND` | `sid` đã hết hạn. | Coi là không đối ứng được; `sid` mới sẽ có ở lượt truy cập sau. |
-| 429 | `RATE_LIMITED` | Vượt giới hạn số lượt gọi của DSP. | Retry giới hạn với exponential backoff. |
-| 500 | `INTERNAL_ERROR` | Lỗi hệ thống. | Retry giới hạn với exponential backoff; không thành công thì dùng luồng không cá nhân hoá. |
-
-## Xử lý lỗi và retry
-
-| Nhóm lỗi | Ví dụ | Có retry? | Hành động khuyến nghị |
-|---|---|---|---|
-| Lỗi request | 400 `INVALID_INPUT`, 400 `SID_INVALID` | Không | Sửa dữ liệu hoặc mã tích hợp. |
-| Lỗi xác thực, ủy quyền | 401 `UNAUTHORIZED`, 401/403 `CALLER_UNAUTHORIZED`, 400 `STATE_INVALID`, 403 `PARTNER_NOT_ALLOWED`, 503 `KDD_UNAVAILABLE` | Không | Kiểm tra credential, môi trường và quyền tích hợp. |
-| Kết quả nghiệp vụ không có dữ liệu | `status` `no_match`, 404 `SID_NOT_FOUND`, `matched_segment_ids` rỗng | Không retry cùng request | Rẽ sang quảng cáo không cá nhân hoá. |
-| Lỗi tạm thời phía định danh | 429, lỗi xác thực thuê bao, `STATE_EXPIRED`, `DCR_UNAVAILABLE`, timeout | SDK tự xử lý | SDK trả `null`. Không tự viết vòng lặp gọi `getSid()`. |
-| Lỗi tạm thời phía backend | 429 `RATE_LIMITED`, 500 `INTERNAL_ERROR` ở API đối ứng segment | Có, giới hạn | Retry exponential backoff, ví dụ tối đa 2–3 lần. Không để retry làm chậm đường quảng cáo quá ngân sách thời gian của bạn. |
-
-Ví dụ backoff: chờ ngẫu nhiên quanh 100 ms, 300 ms, 900 ms; dừng ngay khi còn ít thời gian xử lý quảng cáo. Không mở lại phiên định danh như cách thay thế cho một kết quả `no_match` hợp lệ.
+Tra mã lỗi HTTP trong [Bảng mã lỗi](#bảng-mã-lỗi-định-danh) của API Định danh.
