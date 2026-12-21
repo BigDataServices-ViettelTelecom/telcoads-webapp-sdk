@@ -2,6 +2,36 @@
 
 Định dạng dựa theo [Keep a Changelog](https://keepachangelog.com/), versioning theo [SemVer](https://semver.org/).
 
+## [3.0.0] - 2026-12-21
+
+Luồng khử định danh qua nguồn VTNET. Tài liệu tích hợp bản 3.1 (21/12/2026).
+
+### Added
+
+- `dist/telcoads-live-sdk.min.js`: SDK cho luồng khử định danh. `sid` là mã khử định danh chứa sẵn tập segment và thời hạn.
+- Tham số `init()` mới: `endpoint`, `mode`, `partnerId` (lấy từ mã tích hợp TelcoAds Portal), `vtnetTimeoutMs`, `popup`, `onAuthUrl`, `apiKey`, `channelType`.
+- `TelcoAdsLive.inspect()` để xem nguyên nhân lần gọi `getSid()` gần nhất.
+- Thời hạn `sid` cấu hình theo từng Publisher (60 đến 86.400 giây, mặc định 300).
+- API đối ứng segment `POST /api/v1/matching/deidentified` (DCR, mTLS) trong `docs/integration-guide.md`.
+- Hướng dẫn nâng cấp từ v2.0.1.
+
+### Changed
+
+- Kết quả định danh trả `ttl` (số giây còn lại) thay cho `expire_time`.
+- `timeoutMs` mặc định 15000 ms.
+- Không ghi nhớ kết quả âm. Lần gọi `getSid()` sau luôn thử lại.
+- `docs/integration-guide.md`, `docs/integration-guide.en.md`, README và `examples/basic-website` cập nhật cho v3.
+
+### Removed
+
+- `dist/telcoads-sdk-v2.min.js` (SDK v2). Đối tác ghim tag `@v2.0.1` vẫn tải được file cũ từ tag đó.
+- Tham số `identUrl`, `authTimeoutMs`, `negativeTtlS`, `debug` (chỉ có ở v2).
+- `POST /v1/match` và `GET /v1/segments` khỏi tài liệu. Danh mục segment do Viettel cung cấp cho DSP theo kênh DCR.
+
+### Không đổi
+
+- `TelcoAds.init()`, `TelcoAds.getSid()`, khoá localStorage `telcoads:sid`.
+
 ## [2.0.1] - 2026-10-14
 
 ### Changed

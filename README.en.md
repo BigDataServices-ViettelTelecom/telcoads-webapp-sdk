@@ -2,90 +2,99 @@
 
 [Tiếng Việt](README.md) · **English**
 
-The Web SDK runs on a Publisher's website to obtain a `sid` when a user visits and pass it, with the ad request, to the Adtech system. The SDK is a single vanilla JS file (~4.2 KB) with no dependencies and no build step.
+The Web SDK runs on a Publisher's website to obtain a `sid` when a user visits and pass it, with the ad request, to the Adtech/DSP system. The SDK is a single vanilla JS file (~5.8 KB) with no dependencies and no build step.
 
-**Current version: v2.0.1** — identification through the carrier authentication gateway (`GET /ident`). SDK calls are unchanged from v1 (`TelcoAds.init()` then `TelcoAds.getSid()`); note the HTTPS, domain registration and CSP requirements below.
+**Current version: v3.0.0** — de-identified flow via VTNET. The `sid` is a de-identified token containing the user's segment set and expiry. SDK calls are still `TelcoAds.init()` then `TelcoAds.getSid()`, but the `init()` configuration is copied as-is from the integration snippet in the TelcoAds Portal.
 
-> Full integration guide (Web SDK, backend APIs for Adtech/DSP: `/ident`, `/v1/segments`, `/v1/match`, error codes, retries…): **[docs/integration-guide.en.md](docs/integration-guide.en.md)**.
+> Full integration guide (Web SDK, Segment Matching API for DSPs, error codes, retries…): **[docs/integration-guide.en.md](docs/integration-guide.en.md)**.
 
 ## Coverage
 
-Only Viettel mobile subscribers browsing over the Viettel mobile data network in Vietnam can be identified. For all other visits (Wi-Fi, other mobile networks, networks outside Vietnam) `getSid()` returns `null`, which is expected.
+Only Viettel mobile subscribers on the Viettel mobile data network in Vietnam can be identified. For everyone else (Wi-Fi, other carriers, outside Vietnam) `getSid()` returns `null`, which is expected.
 
 ## Installing the SDK
 
-Load from jsDelivr, pinned to a release tag (never `@main`), keeping the `integrity` attribute:
+Get the integration snippet from the TelcoAds Portal (**Partner management → Service configuration → Issue SDK**) and paste it into your page as-is. It already contains the `telcoads-live-sdk.min.js` URL and the `integrity` value. Do not configure the base URL or environment yourself.
 
-```html
-<script src="https://cdn.jsdelivr.net/gh/BigDataServices-ViettelTelecom/telcoads-webapp-sdk@v2.0.1/dist/telcoads-sdk-v2.min.js"
-        integrity="sha384-zyIFGucuXHVBakv1SMNADojUXbENS8WxfVKkyKt5qzLI2IYxhdMJyZx8qSK0Ldmj"
-        crossorigin="anonymous"></script>
+The released file is [`dist/telcoads-live-sdk.min.js`](dist/telcoads-live-sdk.min.js) at tag `v3.0.0`, for verification or self-hosting:
+
+```
+integrity="sha384-n5l8MUtON6A8u6q585q38a9kLMq3gjEec1qc6AQGaSXqC6GsvhH6uPMe9E+zj/+1"
 ```
 
-To self-host: download `dist/telcoads-sdk-v2.min.js` at tag `v2.0.1` and keep the same `integrity` value.
+If you self-host, use this exact file and keep the same `integrity`.
 
 ## Embedding and initialization
 
-```js
-TelcoAds.init({
-  siteId:   '{{site-id}}',              // website ID registered with TelcoAds
-  clientId: '{{publisher-client-id}}',  // Publisher ID issued by TelcoAds
-  timeoutMs: 10000                      // wait up to 10 s for /ident (pilot phase)
-});
+```html
+<script src="https://{{cdn-host}}/telcoads-live-sdk.min.js"
+        integrity="sha384-{{SRI hash issued by the Portal}}"
+        crossorigin="anonymous"></script>
+<script>
+  TelcoAds.init({
+    mode: 'kdd',                         // keep as in the Portal snippet
+    partnerId: '{{data-vendor-id}}',     // keep as in the Portal snippet
+    siteId: '{{site-id}}',               // website code, must not contain ~
+    clientId: '{{publisher-client-id}}', // Publisher code issued by TelcoAds
+    endpoint: 'https://{{api-host}}/identify' // keep as-is; the SDK calls /ident
+  });
 
-// when sending an ad request:
-TelcoAds.getSid().then(function (sid) {
-  // sid is a string -> attach it to the ad request sent to the Adtech
-  // sid is null     -> send the ad request WITHOUT a sid (non-personalized ads)
-});
+  // when sending the ad request:
+  TelcoAds.getSid().then(function (sid) {
+    // sid is a string -> attach it to the ad request sent to Adtech/DSP
+    // sid is null     -> send the ad request WITHOUT sid (non-personalized ads)
+  });
+</script>
 ```
 
-- `getSid()` never throws or rejects — every error resolves to `null`, so the ad flow is never interrupted.
-- `init()` throws a `TypeError` immediately on invalid configuration (missing `siteId`/`clientId`, `siteId` containing `~`, empty `identUrl`). This is an integration error to catch during development; if configuration comes from a dynamic source, wrap `init()` in `try/catch`.
+- `getSid()` never throws or rejects. Every error resolves to `null` so the ad flow is never interrupted.
+- `init()` throws `TypeError` immediately on bad configuration (missing `siteId`, `clientId`, `endpoint`; `endpoint` not https or not ending in `/ident` or `/identify`; `siteId` containing `~`). If configuration comes from a dynamic source, wrap `init()` in `try/catch`.
 
-See the example in [`examples/basic-website`](examples/basic-website) (replace `siteId` and `clientId` with yours).
+Example in [`examples/basic-website`](examples/basic-website).
 
 ## `init()` options
 
 | Option | Required | Default | Description |
 |---|---|---|---|
-| `siteId` | Yes | — | Website ID; a `sid` is issued per site. Must not contain `~`. |
-| `clientId` | Yes | — | Publisher ID issued by TelcoAds. Invalid or inactive returns `401`. |
-| `identUrl` | No | Production | Full URL of `/ident`. Only set it when TelcoAds provides another environment (e.g. UAT). |
-| `authTimeoutMs` | No | `8000` | Maximum time to wait for the authentication result. |
-| `timeoutMs` | No | `2000` | Maximum time to wait for the `/ident` request; on timeout returns `null`. Use `10000` during the pilot phase. Does not include `authTimeoutMs`: in the worst case `getSid()` takes about `timeoutMs` + `authTimeoutMs` (pilot: 18 seconds). |
-| `negativeTtlS` | No | `60` | Seconds to remember a "not identified" result before retrying. |
-| `debug` | No | `false` | Print console warnings on errors. |
+| `siteId` | Yes | — | Website code. Must not contain `~`. |
+| `clientId` | Yes | — | Publisher code issued by TelcoAds. A wrong or inactive value returns `401`. |
+| `endpoint` | Yes | — | Identification server URL from the Portal snippet, https, ending in `/ident` or `/identify`. The SDK always calls `/ident`. |
+| `mode`, `partnerId` | Per Portal snippet | — | Keep as in the snippet. |
+| `channelType` | No | `website` | `website` or `app`. |
+| `timeoutMs` | No | `15000` | Maximum wait for the `/ident` request. |
+| `vtnetTimeoutMs` | No | `120000` | Maximum wait for the carrier gateway authentication result. |
+| `popup` | No | `false` | `true` opens the gateway in a pop-up (call `getSid()` inside a click handler). |
+| `onAuthUrl` | No | — | Only with `popup: true`: receives the gateway URL when the pop-up is blocked. |
+| `apiKey` | No | — | API Gateway plan key issued by Viettel (if any). Public value. |
 
 ## SDK behavior
 
-- The `sid` and its expiry are stored in localStorage under `telcoads:sid`; the SDK subtracts a 5-second margin and re-identifies when the `sid` expires or the record belongs to another site.
-- Multiple ad slots calling `getSid()` together share one identification session (single-flight).
-- When a result is already available, `/ident` may return the `sid` immediately. Otherwise the SDK opens the authentication gateway in an iframe (never a pop-up), receives the result via `postMessage`, and falls back to polling `/ident/result`.
-- Not identified (Wi-Fi, outside the Viettel network) or invalid `clientId` (401): returns `null` and remembers the result for `negativeTtlS` seconds.
-- Temporary errors (429, 5xx, timeout, network error): returns `null` and pauses calls for 10 seconds.
-- localStorage blocked: the SDK falls back to in-memory storage for the page session.
+- The `sid` is stored in localStorage under `telcoads:sid`, with expiry from the server's `ttl`. The SDK subtracts a 5-second margin and re-identifies on expiry or when the site, Publisher or configuration changes.
+- Several ad slots calling `getSid()` together share one identification session (single-flight).
+- With no `sid`, the SDK opens the gateway in a hidden iframe, receives the result via `postMessage`, and polls `/ident/result` every 1.5 seconds in parallel.
+- `no_match` (Wi-Fi, outside the Viettel network), 401, temporary errors: returns `null`, nothing cached. The next call retries.
+- Inspect the cause of the last call with `TelcoAdsLive.inspect()`.
 
 ## Integration notes
 
-- Pages embedding the SDK must use HTTPS. Send TelcoAds your list of domains (including `www`, subdomains, staging) to be registered and receive your `siteId`/`clientId`.
-- Call `getSid()` after the page has a `<body>`. If your website uses Content-Security-Policy: `script-src https://cdn.jsdelivr.net`, `connect-src https://affapi.viettel.vn`, `frame-src https://affapi.viettel.vn https://developers-private.viettel.vn`.
-- SDK v1 (`POST /identify`) has been retired. Remove v1 from the page before embedding v2.
-- Never embed `DSP_CLIENT_SECRET` or any DSP credential in a web page. Backend APIs (`/v1/segments`, `/v1/match`) are always called from your server.
-- A `sid` expires after 300 seconds (default). Treat `sid = null` as normal: still send the ad request, just without segment data.
-- SDK console messages are in Vietnamese; see [SDK console messages](docs/integration-guide.en.md#sdk-console-messages) for their meaning. API `error_message` values are also in Vietnamese; always act on `error_code`.
+- Pages must be served over HTTPS (except `http://localhost` for development).
+- Remove Web SDK v2.0.1 (`telcoads-sdk-v2.min.js`) before embedding this version. Both use the global `TelcoAds`.
+- CSP (if used): `script-src` for the SDK's CDN host, `connect-src` for the TelcoAds identification server, `frame-src` for the carrier gateway host and the TelcoAds identification server (provided by Viettel per environment).
+- Never embed DSP credentials in a web page. The Segment Matching API is always called from a backend over mTLS.
+- The `sid` lifetime is configured by Viettel per Publisher (60 to 86,400 seconds, default 300). Treat `sid = null` as normal: still send the ad request, just without segments.
 
-## Upgrading from v1 (required)
+## Upgrading from v2.0.1
 
-1. Change the `<script>` tag to `dist/telcoads-sdk-v2.min.js` at tag `v2.0.1`, with the new `integrity` value.
-2. Remove `endpoint`, `channelType`, `devIp` from `init()` (not used in v2).
-3. Add the CSP entries above (if you use CSP).
+1. Get the new integration snippet from the TelcoAds Portal (or from Viettel).
+2. Remove the `<script>` tag for `telcoads-sdk-v2.min.js` and the old `init()` block, then paste the new snippet as-is.
+3. Check your CSP as described above.
+4. Ask your DSP to move from `POST /v1/match` to `POST /api/v1/matching/deidentified`.
 
-Details: [Upgrading from v1](docs/integration-guide.en.md#upgrading-from-v1). SDK v1 has been retired; partners still on v1 must upgrade.
+Details: [Upgrading from Web SDK v2.0.1](docs/integration-guide.en.md#upgrading-from-web-sdk-v201).
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md) (Vietnamese).
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Support
 
