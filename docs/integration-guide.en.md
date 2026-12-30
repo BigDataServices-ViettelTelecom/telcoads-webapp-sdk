@@ -2,7 +2,7 @@
 
 Web SDK **v4.0.0** · Guide 4.0 · 29 Dec 2026 · [Tiếng Việt](integration-guide.md)
 
-Web SDK **v4.0.0** gives the website a `sid` to include in ad requests. The SDK calls a single identification API, `GET /ident`, for all three services. The TelcoAds server picks the flow from the service Viettel configured for the Publisher, so the integration snippet is the same for all three.
+Web SDK **v4.0.0** provides a `sid` to include in ad requests. Embed the snippet supplied by Viettel, initialize the SDK with `TelcoAds.init()` and call `TelcoAds.getSid()` to get the code.
 
 | Role | Task | Section |
 |---|---|---|
@@ -11,14 +11,14 @@ Web SDK **v4.0.0** gives the website a `sid` to include in ad requests. The SDK 
 | Systems on v3.0 or v3.1 | Replace the snippet and update DSP matching calls | [Upgrading from v3.0 or v3.1](#upgrading-from-v30-or-v31) |
 | Systems on v2.0.1 | Replace the SDK, the snippet and DSP authentication | [Upgrading from v2.0.1](#upgrading-from-web-sdk-v201) |
 
-Quick links · [Testing](#post-integration-checklist) · [Troubleshooting](#when-there-is-no-sid) · [init() options](#init-options) · [CSP](#csp-configuration) · [Identification API](#identification-api--get-ident) · [FAQ](#faq)
+Quick links · [Testing](#post-integration-checklist) · [Troubleshooting](#when-there-is-no-sid) · [init() options](#init-options) · [CSP](#csp-configuration) · [Identification API](#identification-api--get-ident) · [Common scenarios](#common-scenarios)
 
 ## Overview
 
-1. The SDK calls `GET /ident`.
-2. For VAAA services, TelcoAds identifies the subscriber from the mobile-network IP of the request and returns the `sid` in the response.
-3. For VTNET de-identification, TelcoAds returns a `sid` immediately if a valid one exists for the same Publisher and access network. Otherwise it returns the carrier authentication gateway URL. The SDK opens the gateway in a hidden iframe and receives the `sid` through `postMessage` or `GET /ident/result`.
-4. The Publisher attaches the `sid` to the ad request sent to the DSP. The DSP backend calls `POST /v1/match` to match segments.
+1. The website calls `TelcoAds.getSid()`. If there is no valid cached value, the SDK calls `GET /ident`.
+2. If the result is available immediately, the SDK returns the `sid` or `null` if no code is available.
+3. If authentication is required, the SDK opens the gateway in a hidden iframe. It listens for `postMessage` and polls `GET /ident/result` every 1.5 seconds.
+4. The website sends the ad request to the DSP with the `sid` if available. The DSP backend uses the code to match audience segments through `POST /v1/match`.
 
 ```mermaid
 sequenceDiagram
@@ -33,7 +33,7 @@ sequenceDiagram
         S->>T: GET /ident
         alt Immediate result
             T-->>S: ident_token and ttl, or error
-        else Gateway needed (VTNET only)
+        else Authentication required
             T-->>S: authorize_url and state_id
             S->>S: Open hidden iframe
             T-->>S: Result via postMessage or /ident/result
@@ -47,28 +47,13 @@ sequenceDiagram
 
 The APIs never return a phone number or other direct identifiers. The `sid` does not contain a phone number or IP address, and Publishers and DSPs cannot derive the subscriber from it.
 
-### How the three services differ
-
-Publishers use the same snippet and the same calls for all three services. This table explains what you will see in DevTools.
-
-| Item | VAAA identification | VAAA de-identification | VTNET de-identification |
-|---|---|---|---|
-| SDK request | `GET /ident` | `GET /ident` | `GET /ident` |
-| First response | `sid` immediately | `sid` immediately | `sid` immediately if a previous one is still valid; otherwise `authorize_url` |
-| Next step | None | None | The SDK opens a hidden iframe, receives the result via `postMessage` and polls `/ident/result` every 1.5 seconds |
-| Not identified | 404 `IDENTIFY_FAILED` | 404 `IDENTIFY_FAILED` | 200, `status` is `no_match` |
-| `sid` lifetime | 300 seconds | 60 to 86,400 seconds, default 300 | 60 to 86,400 seconds, default 300 |
-| Extra CSP | None | None | [`frame-src`](#csp-configuration) |
-
-When Viettel changes a Publisher's service, the website does not change its snippet. A stored `sid` is used until it expires; the next identification follows the new service.
-
 ## Website integration with the Web SDK
 
 ### 1. Get the integration snippet
 
 Viettel sends each Publisher an **integration snippet** containing the SDK script tag and the `TelcoAds.init(...)` call. Before embedding it, check the following.
 
-- The Publisher is active and Viettel has enabled one service for it.
+- The Publisher account is active.
 - The page is served over HTTPS. Use `http://localhost` for development.
 - Browsers are Chrome 66, Edge 79, Firefox 58, Safari 12.1 or later.
 - If the page uses a Content Security Policy (CSP), it allows the hosts in the [CSP table](#csp-configuration).
@@ -103,7 +88,7 @@ Never put DSP keys or credentials in website code.
 
 `getSid()` returns a Promise that resolves to a `sid` string or `null`. It never throws or rejects. `null` is normal for users on Wi-Fi, another network or a VPN, or during a temporary system error. Always send the ad request, with or without a `sid`.
 
-`getSid()` can wait up to `timeoutMs` (15 seconds), plus up to `vtnetTimeoutMs` (120 seconds) for VTNET de-identification. Set your own deadline for the ad request.
+By default the SDK waits up to 15 seconds (`timeoutMs`) for the initial response. Authentication can take up to 120 additional seconds. Set a separate deadline for the ad request.
 
 ```js
 function getSidWithin(maxWaitMs) {
@@ -151,11 +136,11 @@ When `getSid()` returns `null`, look up `TelcoAdsLive.inspect().error`. The SDK 
 | `inspect().error` | Cause and action |
 |---|---|
 | `IDENTIFY_FAILED`, `no_match` | Subscriber not identified. Check that Wi-Fi and VPN are off and the phone is using Viettel mobile data. |
-| `UNAUTHORIZED` | Wrong `clientId`, or the Publisher is paused or has no service enabled. Contact Viettel. |
+| `UNAUTHORIZED` | Check `clientId`. If it is correct, contact Viettel to verify the Publisher account status. |
 | `INVALID_INPUT` | Invalid parameter, or the page is not HTTPS. A page in a `sandbox` iframe without `allow-same-origin` also gets this error. |
 | `Lỗi mạng/CORS: …` (network/CORS error) | Offline, wrong `endpoint`, or CSP is missing `connect-src`. Check the Console. |
 | `Quá thời gian chờ` (timeout) | The server did not respond within `timeoutMs`. |
-| `VTNET hết thời gian chờ` (VTNET timeout) | The gateway returned no result. Check `frame-src` first; "Refused to frame" in the Console means it is missing. |
+| Authentication timed out | Check `frame-src`. A “Refused to frame” message in the Console indicates that the browser blocked the iframe. |
 | Other codes | See the [GET /ident error table](#get-ident-error-codes). |
 | No error, `TelcoAds` does not exist | The SDK did not run: wrong `integrity`, CSP missing `script-src`, or an ad blocker. |
 
@@ -163,7 +148,7 @@ When asking for support, send the `request_id` from the `/ident` response. Do no
 
 ## Backend integration with the TelcoAds API
 
-This section is for DSPs. All three services use `POST /v1/match`. Each request carries a JWS signed with the DSP's private key. TelcoAds verifies it with the certificate registered for the DSP. The private key never leaves the DSP's servers.
+The DSP backend calls `POST /v1/match`. Each request carries a JWS signed with the DSP's private key. TelcoAds verifies it with the certificate registered for the DSP. The private key never leaves the DSP's servers.
 
 ### 1. Prepare the connection
 
@@ -258,12 +243,12 @@ Handle errors by `error_code`. The `error_message` text may change without notic
 | HTTP | `error_code` | Common cause | Action |
 |---|---|---|---|
 | 400 | `INVALID_INPUT` | Invalid JSON, missing `sid` or `requested_smg_ids`, or a malformed or unknown segment code. | Fix the request; do not resend the same data. |
-| 400 | `SID_INVALID` | A de-identification `sid` is malformed or has been altered. | Do not resend. |
+| 400 | `SID_INVALID` | The `sid` is malformed or has been altered. | Do not resend. |
 | 401 | `CALLER_UNAUTHORIZED` | Missing or invalid JWS, wrong `iss`, `aud` or `bh`, clock skew, unregistered or expired certificate, or locked DSP code. | Check key, certificate and server clock. Do not resend. |
-| 401 | `UNAUTHORIZED` | A VAAA identification `sid` is invalid or has been altered. | Do not resend. |
+| 401 | `UNAUTHORIZED` | The `sid` is invalid or has been altered. | Do not resend. |
 | 403 | `CALLER_UNAUTHORIZED` | The code is registered but lacks the DSP role. | Contact TelcoAds. |
-| 404 or 401 | `SID_NOT_FOUND` | The `sid` has expired: 404 for de-identification services, 401 for VAAA identification. | Treat as no match available. |
-| 404 | `HASHID_NOT_FOUND` | VAAA identification: no data left for this `sid`. | Treat as no match available. |
+| 404 or 401 | `SID_NOT_FOUND` | The `sid` has expired. | Skip matching. |
+| 404 | `HASHID_NOT_FOUND` | No data remains for this `sid`. | Skip matching. |
 | 429 | `RATE_LIMITED` | DSP call limit exceeded. | Limited retries with increasing delay. |
 | 500 | `INTERNAL_ERROR` | System error, or the segment data system is temporarily unavailable. | Limited retries. If still failing, use the non-personalized path. |
 
@@ -274,13 +259,9 @@ Retry only `RATE_LIMITED` and `INTERNAL_ERROR`, at most 2 to 3 times, with rando
 | Item | v3.0, v3.1 | v4.0 |
 |---|---|---|
 | SDK file | `telcoads-live-sdk.min.js` | Same file name, new content, new `integrity` |
-| `mode`, `numberSource`, `partnerId` | Select the identification flow | Removed. Ignored if still present |
 | `endpoint` | Ends in `/identify` or `/ident` | Ends in `/ident`. The SDK converts `/identify` |
-| API called by the SDK | `POST /identify` or `GET /ident`, per snippet | `GET /ident` only |
-| VAAA response | `sid` with `ttl` or `expire_time` | `ident_token` with `ttl` |
-| `negativeTtlS` | VAAA services only (from v3.1) | All three services |
-| `inspect().source` | `POST /identify (VAAA)`, `GET /ident (VTNET)` | `GET /ident` |
-| When the service changes | New snippet required | Nothing to change |
+| API called by the SDK | `POST /identify` or `GET /ident` | `GET /ident` |
+| `negativeTtlS` | Available from v3.1 | The SDK pauses after HTTP 401, HTTP 404 or `no_match`. |
 | `getSid()`, attaching the `sid`, CSP | — | Unchanged |
 
 **Website**
@@ -291,13 +272,11 @@ Retry only `RATE_LIMITED` and `INTERNAL_ERROR`, at most 2 to 3 times, with rando
 
 If you do not want to change `init()` yet, replacing `src` and `integrity` is enough. Do not replace the file while keeping the old `integrity`, or the browser will block the SDK. On the first run after upgrading, the SDK drops the `sid` stored by the old version and identifies once more.
 
-Pages that have not upgraded keep working with the old SDK as long as the Publisher's service does not change.
-
 **DSP backend**
 
-DSPs calling `POST /api/v1/matching/deidentified` move to `POST /v1/match`. Agree on the switch date with your TelcoAds contact.
+If your DSP uses the previous matching API with mTLS, agree on a date with TelcoAds to switch to `POST /v1/match`.
 
-| Item | `/api/v1/matching/deidentified` | `/v1/match` |
+| Item | Previous API using mTLS | `/v1/match` |
 |---|---|---|
 | Authentication | mTLS, `X-Client-Id`, `X-Client-Secret` | [JWS signature](#creating-the-jws) in the `Authorization` header |
 | Segments sent | `segment_ids` | `requested_smg_ids` |
@@ -313,10 +292,10 @@ DSPs calling `POST /api/v1/matching/deidentified` move to `POST /v1/match`. Agre
 |---|---|---|
 | SDK file | `telcoads-sdk-v2.min.js` | `telcoads-live-sdk.min.js`; URL and `integrity` in the snippet |
 | Required options | `siteId`, `clientId`; `identUrl` optional | `siteId`, `clientId`, `endpoint` |
-| `authTimeoutMs` | Default 8000 | Renamed `vtnetTimeoutMs`, default 120000 |
+| Authentication timeout | `authTimeoutMs`, default 8,000 ms | Default 120,000 ms |
 | `debug` | Available | Removed. Use `TelcoAdsLive.inspect()` |
 | Expiry in the result | `expire_time` (Unix seconds) | `ttl` (seconds remaining) |
-| `sid` lifetime | Fixed 300 seconds | [Per service](#how-the-three-services-differ) |
+| `sid` lifetime | Fixed at 300 seconds | 60 to 86,400 seconds, default 300. The SDK tracks expiry using `ttl`. |
 | Segment matching (DSP) | `POST /v1/match`, Basic Auth | `POST /v1/match`, [JWS signature](#creating-the-jws) |
 | Segment catalog (DSP) | `GET /v1/segments` | Provided to the DSP by Viettel |
 
@@ -337,9 +316,8 @@ Only the first three options are required. Leave the others at their defaults un
 | `endpoint` | Yes | — | HTTPS identification URL ending in `/ident`. Keep as is. `http://localhost` is for development only. |
 | `channelType` | No | `website` | `website` or `app` (page opened in an app WebView). |
 | `timeoutMs` | No | `15000` | Time limit for the `/ident` request, in ms. |
-| `negativeTtlS` | No | `60` | Seconds the SDK pauses after a failed identification (404, 401 or `no_match`). Applies to all three services. |
-| `vtnetTimeoutMs` | No | `120000` | VTNET de-identification only. Time limit for the gateway result, in ms. |
-| `popup` | No | `false` | VTNET de-identification only. `false` opens the gateway in a hidden iframe. `true` opens a pop-up; call `getSid()` from a user click. |
+| `negativeTtlS` | No | `60` | Seconds the SDK pauses after a failed identification (404, 401 or `no_match`). |
+| `popup` | No | `false` | `false` opens the gateway in a hidden iframe. `true` opens a pop-up; call `getSid()` from a user click. |
 | `onAuthUrl` | No | — | Only with `popup: true`. Function that receives the gateway URL when the pop-up is blocked. |
 | `apiKey` | No | — | API Gateway plan key, only when issued by Viettel. Public value, not a password. |
 
@@ -353,7 +331,7 @@ Only needed if the website uses CSP.
 |---|---|---|
 | `script-src` | Host serving the SDK file, or `'self'` when self-hosting | Loads the SDK. The `init()` block is inline, so add a nonce or hash, or move it to your own `.js` file |
 | `connect-src` | TelcoAds identification server (the `endpoint` domain) | Calls `/ident` and `/ident/result` |
-| `frame-src` | Carrier gateway (provided by Viettel per environment) and TelcoAds identification server | Hidden iframe; only needed for VTNET de-identification |
+| `frame-src` | Authentication gateway and TelcoAds host provided by Viettel for the environment | Allow the SDK to open a hidden iframe when authentication is needed. |
 
 ```
 Content-Security-Policy:
@@ -362,19 +340,19 @@ Content-Security-Policy:
   frame-src https://{{auth-host}} https://{{api-host}};
 ```
 
-We recommend adding `frame-src` from the start so nothing changes if the service moves to VTNET de-identification. Without it, the iframe is blocked and `getSid()` returns `null` only after `vtnetTimeoutMs`.
+If CSP blocks the authentication iframe, `getSid()` returns `null` only after the timeout. Include both hosts in `frame-src` when integrating the SDK.
 
 ### SDK behavior
 
 - **Storage.** The SDK stores the `sid` in `localStorage` under `telcoads:sid` and reuses it across pages on the same domain. It stops using a `sid` 5 seconds before expiry, then identifies again. Changing `siteId`, `clientId`, `endpoint`, `channelType` or `apiKey` discards the old `sid`. If the browser blocks `localStorage`, the SDK keeps the `sid` in page memory only.
 - **Concurrent calls.** Several ad slots calling `getSid()` at once share one identification.
 - **Pause after a failed identification.** After 404, 401 or `no_match`, the SDK pauses for `negativeTtlS` seconds and returns `null` immediately. Reloading the page retries. 429, 5xx, network errors and timeouts do not start a pause.
-- **HTTPS.** For VTNET de-identification, the server rejects (400) `http://` pages, except `http://localhost`.
+- **HTTPS.** Authentication may fail with HTTP 400 on `http://` pages. You can use `http://localhost` during development.
 - **Security.** Send the `sid` only to contracted Adtech partners and DSPs. Do not write it to public logs.
 
 ## Identification API — GET /ident
 
-The SDK handles this whole section. The details help partners verify their integration and investigate incidents. The server picks the flow from the `client_id` configuration. The IP comes from the connection; the page cannot supply one.
+The SDK calls this API automatically. Compare the request in DevTools with the example below when testing or troubleshooting. The website does not need to send an IP address.
 
 ```
 GET {{TELCOADS_BASE_URL}}/ident?site_id={{site-id}}&client_id={{publisher-client-id}}&nonce={{nonce}}&channel_type=website
@@ -382,21 +360,21 @@ GET {{TELCOADS_BASE_URL}}/ident?site_id={{site-id}}&client_id={{publisher-client
 
 | Header | Required | Description |
 |---|---|---|
-| `Origin` | Yes, set by the browser | Publisher page origin. VTNET de-identification requires HTTPS and only delivers the result to this origin. |
+| `Origin` | Yes, set by the browser | Origin of the page calling the SDK. Authentication requires HTTPS and sends results back only to this origin. |
 | `X-Gravitee-Api-Key` | When issued by Viettel | API Gateway plan key. Sent by the SDK when `apiKey` is set. |
 
 | Query parameter | Required | Validation | Description |
 |---|---|---|---|
 | `site_id` | Yes | Not empty, no `~` | Publisher website code. |
-| `client_id` | Yes | Active Publisher with one service enabled | Publisher code issued by TelcoAds. |
-| `nonce` | Yes | Exactly 24 hex characters | Random value the SDK generates per call to match the result to the session. VAAA services echo it back without checking it. |
+| `client_id` | Yes | Active Publisher account | Publisher ID issued by TelcoAds. |
+| `nonce` | Yes | Exactly 24 hexadecimal characters | The SDK generates a random value per request to match the result to the session. |
 | `channel_type` | No | `website` or `app` | Access channel. Defaults to `website`. |
 
 ### Success response — 200 OK
 
 Every response has the header `Cache-Control: no-store`.
 
-**Form 1 — has `status`.** The result is immediate. Both VAAA services always return this form. VTNET de-identification returns it when a previous `sid` is still valid or the subscriber is already known to be unidentifiable.
+**Form 1 — The response contains `status`.** The result is available immediately. When `status` is `ok`, the SDK reads the `sid` from `ident_token`.
 
 ```json
 {
@@ -414,14 +392,14 @@ Every response has the header `Cache-Control: no-store`.
 | Field | Type | Description |
 |---|---|---|
 | `source` | string | Always `telcoad-ident`. |
-| `status` | string | `ok`: identified. `no_match`: not identified, VTNET de-identification only. `error`: processing error, see `error_code`. `pending`: only from `/ident/result`. |
+| `status` | string | `ok`: identified. `no_match`: not identified. `error`: processing error, see `error_code`. `pending`: only from `/ident/result`. |
 | `ident_token` | string | Only when `status = ok`. This is the `sid`. |
 | `ttl` | integer | Only when `status = ok`. Seconds the `sid` remains valid when returned. |
 | `nonce` | string | The `nonce` the SDK sent. |
 | `error_code`, `error_message` | string | Empty strings when there is no error. |
 | `request_id` | string | Trace ID; include it when asking TelcoAds for support. |
 
-**Form 2 — no `status`.** The gateway is needed. VTNET de-identification only.
+**Form 2 — The response has no `status` field.** The SDK opens the gateway at `authorize_url` to complete authentication.
 
 ```json
 {
@@ -448,28 +426,26 @@ In every case below `getSid()` returns `null` and the website sends the ad reque
 
 | HTTP | `error_code` | Common cause | Action |
 |---|---|---|---|
-| 400 | `INVALID_INPUT` | `site_id` missing or contains `~`, or invalid `channel_type`. VTNET only: malformed `nonce`, page not HTTPS. | Fix the integration; do not resend the same data. |
-| 401 | `UNAUTHORIZED` | `client_id` missing, unknown, paused, not a Publisher, or without a service enabled. | Check `clientId`, contact Viettel. The SDK pauses for `negativeTtlS` seconds. |
-| 404 | `IDENTIFY_FAILED` | VAAA services: subscriber not identified (Wi-Fi, outside the Viettel network). | Not an error. The SDK pauses for `negativeTtlS` seconds. |
-| 404 | `VTNET_DISABLED` | The VTNET flow is not enabled in this environment. | Contact Viettel. |
-| 429 | `RATE_LIMIT_EXCEEDED` | VTNET authentication limit exceeded. | The SDK retries on the next call. |
+| 400 | `INVALID_INPUT` | Missing `site_id` or one containing `~`, invalid `channel_type`, malformed `nonce` or a page served without HTTPS. | Check the configuration before retrying. |
+| 401 | `UNAUTHORIZED` | Missing or invalid `client_id`, suspended account or insufficient access. | Check `clientId` and contact Viettel. The SDK pauses for `negativeTtlS` seconds. |
+| 404 | `IDENTIFY_FAILED` | The subscriber could not be identified, typically on Wi-Fi or another network. | The SDK pauses for `negativeTtlS` seconds. |
+| 429 | `RATE_LIMIT_EXCEEDED` | Authentication rate limit exceeded. | The SDK retries on the next call. |
 | 500 | `INTERNAL_ERROR` | System error. | The SDK retries on the next call. If it persists, send the `request_id` to Viettel. |
-| 503 | `SIGNAL_TIMEOUT`, `OVER_TPS` | VAAA services: the identification source is slow or overloaded. | The SDK retries on the next call. |
-| 503 | `DCR_UNAVAILABLE` | VAAA de-identification: segment data system temporarily unavailable. | The SDK retries on the next call. |
-| 503 | `KDD_UNAVAILABLE` | The Publisher's de-identification service is not ready or has been revoked. | Contact Viettel. |
+| 503 | `SIGNAL_TIMEOUT`, `OVER_TPS` | The system is slow or overloaded. | The SDK retries on the next call. |
+| 503 | `DCR_UNAVAILABLE` | Segment data is temporarily unavailable. | The SDK retries on the next call. |
 
-For VTNET de-identification, errors after the gateway step are in the result sent to the page (`status = error`).
+If authentication fails, the result sent to the page contains `status = error`. Check `error_code` for details.
 
-| `error_code` | Common cause |
+| Error or error code | Common cause |
 |---|---|
-| `VTNET_TIMEOUT`, `VTNET_AUTH_FAILED`, `VTNET_BAD_RESPONSE` | The gateway was slow, refused, or returned invalid data. |
+| Authentication error | The gateway timed out, rejected the request or returned invalid data. |
 | `DCR_UNAVAILABLE` | Segment data system temporarily unavailable. |
-| `STATE_INVALID` | The access network or partner configuration changed after the session was opened. |
-| `KDD_UNAVAILABLE`, `INVALID_INPUT`, `INTERNAL_ERROR` | Service not ready, incomplete authentication response, or system error. |
+| `STATE_INVALID` | The network changed or the session details are no longer valid. |
+| `INVALID_INPUT`, `INTERNAL_ERROR` | Incomplete authentication response or system error. |
 
 ### Fallback result — GET /ident/result
 
-VTNET de-identification only, for when the page does not receive the `postMessage`. The result is kept for 60 seconds, can be read once, and is only returned to the Origin and `nonce` that opened the session. The SDK does this automatically.
+The SDK uses this fallback if the page does not receive `postMessage`. The result remains available for 60 seconds and can be read only once, using the same origin and `nonce` that opened the session.
 
 ```
 GET {{TELCOADS_BASE_URL}}/ident/result?state_id={{state-id}}&nonce={{nonce}}
@@ -485,7 +461,7 @@ The response has the form 1 structure above. `status` can also be `pending`: no 
 
 ## Identification API — POST /identify
 
-SDK v4.0 does not call this API. TelcoAds keeps it so pages still on SDK v3.1 with a VAAA service continue to work. New integrations use `GET /ident`.
+This API supports websites that still use `POST /identify` with SDK v3.1. SDK v4.0.0 uses `GET /ident` to obtain the code.
 
 ```http
 POST /identify HTTP/1.1
@@ -499,22 +475,20 @@ Content-Type: application/json
 }
 ```
 
-The 200 response keeps its old form: `sid`, with `ttl` (VAAA de-identification) or `expire_time` in Unix seconds (VAAA identification). `puid` and `eid` are always `null`. Error codes match the VAAA rows in the [GET /ident error table](#get-ident-error-codes). Calls for a Publisher on VTNET de-identification are rejected.
+An HTTP 200 response includes a `sid` and its expiry. The response gives either the remaining lifetime in seconds (`ttl`) or the expiry time as a Unix timestamp in seconds (`expire_time`). Both `puid` and `eid` are always `null`. See the [GET /ident error table](#get-ident-error-codes).
 
-## FAQ
+## Common scenarios
 
-**Do I need to know which service my Publisher uses?** No. The only thing to check is `frame-src` if the page has a [CSP](#csp-configuration).
+**Testing on a computer.** A Wi-Fi or wired connection often returns `null`. Test on a phone using Viettel 4G/5G.
 
-**Why do I always get `null` on a computer?** Computers usually use Wi-Fi or a wired network. Test on a phone using Viettel 4G/5G.
+**A `null` result after switching from Wi-Fi to 4G.** The SDK may still be in its 60-second pause. Reload the page and try again.
 
-**I just switched from Wi-Fi to 4G and still get `null`.** The SDK is in its 60-second pause. Reload the page and try again.
+**Authentication in the browser.** The gateway runs in a hidden iframe unless you set `popup: true`.
 
-**Does the user see anything on screen?** No. The gateway, if used, runs in a hidden iframe unless you set `popup: true`.
+**Multiple ad requests.** The SDK reuses a valid `sid` across pages on the same domain. Subdomains store it separately.
 
-**Is the server called for every ad?** No. A valid `sid` is reused, including across pages on the same domain. Subdomains store it separately.
+**Page performance.** Render the page without waiting for `getSid()` and set a deadline for each ad request.
 
-**Does the SDK slow down the page?** No, as long as the page does not wait for `getSid()` to render and sets a deadline for the ad request.
+**Integration in a WebView.** Use an HTTPS page with JavaScript and DOM storage enabled. Set `channelType: 'app'`. Avoid loading local files (`file://`) because authentication may fail.
 
-**Does it work in an app WebView?** Yes, when the page is opened from an HTTPS address with JavaScript and DOM storage enabled. Set `channelType: 'app'`. Pages opened from files in the app (`file://`) do not work with VTNET de-identification.
-
-**Can I call `GET /ident` without the SDK?** We do not recommend it. The SDK handles the hidden iframe, message source checks, `sid` storage and call limits.
+**Calling the API.** Use the SDK instead of calling `GET /ident` directly. The SDK manages the iframe, validates message origins, caches the `sid` and limits requests.

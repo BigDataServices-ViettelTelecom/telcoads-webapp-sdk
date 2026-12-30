@@ -4,19 +4,19 @@
 
 ## [4.0.0] - 2026-12-29
 
-Cả ba dịch vụ định danh dùng chung một đoạn mã nhúng. Hướng dẫn tích hợp phiên bản 4.0, ngày 29/12/2026.
+Hướng dẫn tích hợp Web SDK phiên bản 4.0, ngày 29/12/2026.
 
 ### Website
 
-- Mã nhúng chỉ cần ba tham số `siteId`, `clientId` và `endpoint`. Không cần khai báo `mode`, `numberSource` và `partnerId`. Lệnh `init()` cũ vẫn hoạt động nếu còn các tham số này.
-- Khi Publisher chuyển dịch vụ, website vẫn dùng mã nhúng hiện tại.
-- SDK gọi `GET /ident` để lấy `sid` cho cả ba dịch vụ. Địa chỉ `endpoint` kết thúc bằng `/ident`.
-- Với cả ba dịch vụ, `negativeTtlS` quy định thời gian SDK tạm ngừng gửi yêu cầu sau khi nhận HTTP 401, HTTP 404 hoặc `no_match`.
+- Khi gọi `init()`, website chỉ cần truyền `siteId`, `clientId` và `endpoint`. Lệnh `init()` cũ vẫn hoạt động.
+
+- SDK gọi `GET /ident` để lấy `sid`. Địa chỉ `endpoint` kết thúc bằng `/ident`.
+- Tham số `negativeTtlS` quy định thời gian SDK tạm ngừng gửi yêu cầu sau khi nhận HTTP 401, HTTP 404 hoặc `no_match`.
 - Cách gọi `TelcoAds.getSid()` và gửi `sid` cùng yêu cầu quảng cáo vẫn như trước.
 
 ### Máy chủ DSP
 
-- Với cả ba dịch vụ, DSP gọi `POST /v1/match` để đối chiếu các nhóm đối tượng (segment) và dùng chữ ký JWS để xác thực. API này thay thế `POST /api/v1/matching/deidentified`.
+- DSP gọi `POST /v1/match` để đối chiếu các nhóm đối tượng (segment) và dùng chữ ký JWS để xác thực từng yêu cầu.
 - DSP gửi danh sách mã nhóm trong trường `requested_smg_ids` và đọc kết quả trong trường `matched_smg_ids`.
 
 ### Tài liệu
@@ -25,22 +25,22 @@ Cả ba dịch vụ định danh dùng chung một đoạn mã nhúng. Hướng 
 
 ## [3.1.0] - 2026-12-21
 
-- SDK bổ sung Định danh qua VAAA và Khử định danh qua VAAA. Cả hai dùng `POST /identify`, không mở cổng xác thực.
-- Với `mode: 'kdd'`, tham số `numberSource` xác định nguồn VAAA hoặc VTNET. Mã nhúng v3.0 thiếu tham số này vẫn dùng VTNET.
-- Với VAAA, SDK tạm ngừng gửi yêu cầu sau HTTP 401 hoặc 404 trong `negativeTtlS` giây (mặc định 60). SDK kiểm tra nguồn VAAA hoặc VTNET trước khi dùng lại mã đã lưu.
-- DSP giữ `POST /v1/match` cho Định danh qua VAAA và dùng `POST /api/v1/matching/deidentified` qua DCR cho hai dịch vụ Khử định danh.
+- SDK hỗ trợ lấy `sid` qua `POST /identify` mà không cần mở cổng xác thực.
+
+- Với `POST /identify`, SDK tạm ngừng gửi yêu cầu sau khi nhận HTTP 401 hoặc 404. Thời gian chờ do `negativeTtlS` quy định, mặc định là 60 giây.
+- DSP tiếp tục dùng `POST /v1/match` hoặc API sử dụng mTLS để đối chiếu các nhóm đối tượng.
 
 ## [3.0.0] - 2026-12-21
 
-Luồng khử định danh qua nguồn VTNET. Tài liệu tích hợp bản 3.1 (21/12/2026).
+Tài liệu tích hợp bản 3.1 (21/12/2026).
 
 ### Added
 
-- `dist/telcoads-live-sdk.min.js`: SDK cho luồng khử định danh. `sid` là mã khử định danh chứa sẵn tập segment và thời hạn.
-- Tham số `init()` mới: `endpoint`, `mode`, `partnerId` (lấy từ mã tích hợp TelcoAds Portal), `vtnetTimeoutMs`, `popup`, `onAuthUrl`, `apiKey`, `channelType`.
+- `dist/telcoads-live-sdk.min.js`. Mã `sid` chứa thông tin về nhóm đối tượng và thời hạn sử dụng.
+- Các tham số mới của `init()` gồm `endpoint`, `popup`, `onAuthUrl`, `apiKey` và `channelType`.
 - `TelcoAdsLive.inspect()` để xem nguyên nhân lần gọi `getSid()` gần nhất.
 - Thời hạn `sid` cấu hình theo từng Publisher (60 đến 86.400 giây, mặc định 300).
-- API đối ứng segment `POST /api/v1/matching/deidentified` (DCR, mTLS) trong `docs/integration-guide.md`.
+- Hướng dẫn sử dụng API đối chiếu nhóm đối tượng qua mTLS trong `docs/integration-guide.md`.
 - Hướng dẫn nâng cấp từ v2.0.1.
 
 ### Changed
@@ -54,7 +54,7 @@ Luồng khử định danh qua nguồn VTNET. Tài liệu tích hợp bản 3.1 
 
 - `dist/telcoads-sdk-v2.min.js` (SDK v2). Đối tác ghim tag `@v2.0.1` vẫn tải được file cũ từ tag đó.
 - Tham số `identUrl`, `authTimeoutMs`, `negativeTtlS`, `debug` (chỉ có ở v2).
-- `POST /v1/match` và `GET /v1/segments` khỏi tài liệu. Danh mục segment do Viettel cung cấp cho DSP theo kênh DCR.
+- `POST /v1/match` và `GET /v1/segments` khỏi tài liệu. Viettel cung cấp danh mục nhóm đối tượng cho DSP.
 
 ### Không đổi
 
