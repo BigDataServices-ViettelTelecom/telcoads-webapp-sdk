@@ -4,32 +4,24 @@
 
 ## [4.0.0] - 2026-12-29
 
-SDK gọi một API định danh duy nhất cho cả ba dịch vụ. Tài liệu tích hợp bản 4.0 (29/12/2026).
+Một mã tích hợp dùng chung cho cả ba dịch vụ định danh. Tài liệu tích hợp bản 4.0 (29/12/2026).
 
-**Điều kiện sử dụng:** máy chủ định danh ở môi trường của đối tác phải được Viettel nâng cấp trước. Dùng sớm hơn thì hai dịch vụ qua VAAA luôn trả `null`.
+### Website
 
-### Changed
+- Mã tích hợp chỉ còn `siteId`, `clientId` và `endpoint`. Các tham số `mode`, `numberSource`, `partnerId` không cần khai. Đoạn `init()` cũ có các tham số này vẫn chạy.
+- Khi dịch vụ của Publisher thay đổi, website không phải thay mã tích hợp.
+- SDK lấy `sid` qua `GET /ident` cho cả ba dịch vụ. `endpoint` kết thúc bằng `/ident`.
+- `negativeTtlS` áp dụng cho cả ba dịch vụ. SDK tạm nghỉ sau HTTP 401, 404 hoặc `no_match`.
+- `TelcoAds.getSid()` và cách gắn `sid` vào yêu cầu quảng cáo không đổi.
 
-- SDK chỉ gọi `GET /ident`. Máy chủ chọn luồng theo dịch vụ cấu hình cho Publisher, mã tích hợp giống nhau ở cả ba dịch vụ.
-- `endpoint` kết thúc bằng `/ident`. Giá trị cũ kết thúc bằng `/identify` được SDK tự đổi.
-- `negativeTtlS` áp dụng cho cả ba dịch vụ. SDK nghỉ sau HTTP 401, 404 hoặc `no_match`.
-- `inspect().source` là `GET /ident` cho mọi dịch vụ.
-- DSP đối ứng segment của cả ba dịch vụ qua `POST /v1/match`, ký JWS bằng khoá riêng của DSP. Trường gửi là `requested_smg_ids`, trường nhận là `matched_smg_ids`.
+### Backend DSP
 
-### Added
+- Cả ba dịch vụ đối ứng segment qua `POST /v1/match`, xác thực bằng chữ ký JWS. API này thay cho `POST /api/v1/matching/deidentified`.
+- Trường gửi là `requested_smg_ids`, trường nhận là `matched_smg_ids`.
 
-- Tài liệu: quy trình cấp chứng chỉ DSP, cách tạo JWS, cấu hình CSP đầy đủ, nâng cấp từ v3.0 và v3.1, câu hỏi thường gặp.
+### Tài liệu
 
-### Removed
-
-- Nhánh gọi `POST /identify` trong SDK. Máy chủ giữ API này cho trang còn dùng SDK v3.1.
-- Tác dụng của `mode`, `numberSource`, `partnerId`. Còn khai thì SDK bỏ qua.
-- Kiểm tra HTTPS phía trình duyệt và lỗi `ORIGIN_KHONG_HOP_LE`. Máy chủ trả `INVALID_INPUT`.
-- `POST /api/v1/matching/deidentified` khỏi tài liệu.
-
-### Không đổi
-
-- `TelcoAds.getSid()`, khoá localStorage `telcoads:sid`, tên tệp `telcoads-live-sdk.min.js`.
+- Bổ sung quy trình cấp chứng chỉ DSP, cách tạo JWS, cấu hình CSP, các bước nâng cấp từ v3.0, v3.1 và câu hỏi thường gặp.
 
 ## [3.1.0] - 2026-12-21
 

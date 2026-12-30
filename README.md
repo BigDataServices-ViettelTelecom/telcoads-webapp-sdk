@@ -4,8 +4,6 @@
 
 Web SDK **v4.0.0** lấy mã `sid` để website gửi cùng yêu cầu quảng cáo. SDK gọi một API duy nhất là `GET /ident` cho cả ba dịch vụ: Định danh qua VAAA, Khử định danh qua VAAA và Khử định danh qua VTNET. Máy chủ TelcoAds chọn luồng theo dịch vụ đã cấu hình cho Publisher, nên mã tích hợp giống nhau. Backend DSP đối ứng segment qua `POST /v1/match`, ký JWS.
 
-> **Điều kiện sử dụng.** SDK v4.0.0 chỉ chạy đúng khi máy chủ định danh ở môi trường của bạn đã được Viettel nâng cấp. Khi chưa có thông báo của Viettel, giữ nguyên SDK và mã tích hợp đang chạy ([v3.1.0](https://github.com/BigDataServices-ViettelTelecom/telcoads-webapp-sdk/releases/tag/v3.1.0)).
-
 | Công việc | Hướng dẫn |
 |---|---|
 | Nhúng SDK lần đầu | [Tích hợp website từng bước](docs/integration-guide.md#tích-hợp-website-với-web-sdk) |

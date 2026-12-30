@@ -4,8 +4,6 @@
 
 Web SDK **v4.0.0** gives the website a `sid` to include in ad requests. The SDK calls a single API, `GET /ident`, for all three services: VAAA identification, VAAA de-identification and VTNET de-identification. The TelcoAds server picks the flow from the service configured for the Publisher, so the snippet is the same for all three. The DSP backend matches segments through `POST /v1/match` with a JWS signature.
 
-> **Before you upgrade.** SDK v4.0.0 works only after Viettel has upgraded the identification server in your environment. Until Viettel confirms this, keep the SDK and snippet you are running ([v3.1.0](https://github.com/BigDataServices-ViettelTelecom/telcoads-webapp-sdk/releases/tag/v3.1.0)).
-
 | Task | Guide |
 |---|---|
 | Embed the SDK for the first time | [Website integration](docs/integration-guide.en.md#website-integration-with-the-web-sdk) |

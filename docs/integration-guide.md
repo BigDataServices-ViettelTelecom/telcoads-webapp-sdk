@@ -4,13 +4,11 @@ Web SDK **v4.0.0** · Tài liệu 4.0 · 29/12/2026 · [English](integration-gui
 
 Web SDK **v4.0.0** lấy mã `sid` để website gửi cùng yêu cầu quảng cáo. SDK gọi một API định danh duy nhất là `GET /ident` cho cả ba dịch vụ. Máy chủ TelcoAds chọn luồng theo dịch vụ Viettel đã cấu hình cho Publisher, nên mã tích hợp giống nhau ở cả ba dịch vụ.
 
-> **Điều kiện sử dụng.** SDK v4.0.0 chỉ chạy đúng khi máy chủ định danh ở môi trường của bạn đã được Viettel nâng cấp. Viettel sẽ thông báo khi nâng cấp xong. Khi chưa có thông báo, giữ nguyên SDK và mã tích hợp đang chạy. Nếu dùng sớm, hai dịch vụ qua VAAA luôn trả `null`. Tài liệu cho SDK đang chạy nằm trong [release v3.1.0](https://github.com/BigDataServices-ViettelTelecom/telcoads-webapp-sdk/releases/tag/v3.1.0).
-
 | Vai trò | Công việc | Mục hướng dẫn |
 |---|---|---|
 | Website (Publisher) | Nhúng SDK, lấy `sid` và chuyển cho nền tảng quảng cáo | [Tích hợp website](#tích-hợp-website-với-web-sdk) |
 | Máy chủ của nền tảng mua quảng cáo (DSP) | Dùng `sid` để kiểm tra người dùng thuộc segment nào trong danh sách mục tiêu | [Tích hợp backend](#tích-hợp-backend-với-telcoads-api) |
-| Hệ thống đang dùng v3.0, v3.1 | Thay SDK và mã tích hợp | [Nâng cấp từ v3.0, v3.1](#nâng-cấp-từ-v30-v31) |
+| Hệ thống đang dùng v3.0, v3.1 | Thay mã tích hợp và cách DSP gọi API đối ứng | [Nâng cấp từ v3.0, v3.1](#nâng-cấp-từ-v30-v31) |
 | Hệ thống đang dùng v2.0.1 | Thay SDK, mã tích hợp và cách DSP xác thực | [Nâng cấp từ v2.0.1](#nâng-cấp-từ-web-sdk-v201) |
 
 Tra cứu nhanh · [Kiểm thử](#tự-kiểm-tra-sau-khi-tích-hợp) · [Chẩn đoán lỗi](#tìm-nguyên-nhân-khi-không-có-sid) · [Tham số init()](#tham-số-init) · [CSP](#cấu-hình-csp) · [API định danh](#api-định-danh--get-ident) · [Câu hỏi thường gặp](#câu-hỏi-thường-gặp)
@@ -86,7 +84,7 @@ Dán nguyên mã tích hợp vào trang, chỉ sửa `siteId`. Ví dụ dưới 
         crossorigin="anonymous"></script>
 <script>
   TelcoAds.init({
-    siteId: 'news.example.vn',                                // mã website do bạn đặt, không chứa ký tự ~
+    siteId: 'news.example.vn',                                // mã website, không chứa ~
     clientId: '{{publisher-client-id}}',                      // Viettel cấp, giữ nguyên
     endpoint: 'https://{{api-host}}/telco-ads/vt-ident/ident' // giữ nguyên
   });
@@ -166,8 +164,6 @@ Khi cần hỗ trợ, gửi `request_id` trong phản hồi `/ident`. Không g�
 ## Tích hợp backend với TelcoAds API
 
 Phần này dành cho DSP. Cả ba dịch vụ dùng chung `POST /v1/match`. Mỗi yêu cầu mang một chữ ký số JWS ký bằng khoá riêng của DSP. TelcoAds kiểm tra chữ ký bằng chứng chỉ đã đăng ký cho DSP. Khoá riêng không rời máy chủ của DSP.
-
-> **Thay đổi so với tài liệu 3.2.** Tài liệu 3.2 hướng dẫn hai dịch vụ Khử định danh dùng `POST /api/v1/matching/deidentified` qua mTLS. Từ tài liệu 4.0, cả ba dịch vụ dùng `POST /v1/match` ký JWS, với tên trường khác. DSP đã tích hợp theo tài liệu 3.2 liên hệ đầu mối TelcoAds để thống nhất thời điểm chuyển.
 
 ### 1. Chuẩn bị kết nối
 
@@ -285,16 +281,31 @@ Chỉ thử lại với `RATE_LIMITED` và `INTERNAL_ERROR`, tối đa 2 đến 
 | `negativeTtlS` | Chỉ hai dịch vụ qua VAAA (từ v3.1) | Cả ba dịch vụ |
 | `inspect().source` | `POST /identify (VAAA)`, `GET /ident (VTNET)` | `GET /ident` |
 | Khi đổi dịch vụ | Phải lấy mã tích hợp mới | Không phải sửa gì |
-| `getSid()`, cách gắn `sid`, CSP | Như tài liệu 3.2 | Không đổi |
+| `getSid()`, cách gắn `sid`, CSP | — | Không đổi |
 
-1. Chờ Viettel thông báo môi trường của bạn đã hỗ trợ SDK v4.0. Dùng sớm hơn thì hai dịch vụ qua VAAA luôn trả `null`.
-2. Nhận mã tích hợp mới từ Viettel.
-3. Thay toàn bộ thẻ tải SDK và đoạn `init()` cũ bằng mã mới. Giữ nguyên `siteId` đang dùng.
-4. [Kiểm tra lại trên website](#tự-kiểm-tra-sau-khi-tích-hợp).
+**Website**
+
+1. Nhận mã tích hợp mới từ đầu mối TelcoAds.
+2. Thay toàn bộ thẻ tải SDK và đoạn `init()` cũ bằng mã mới. Giữ nguyên `siteId` đang dùng.
+3. [Kiểm tra lại trên website](#tự-kiểm-tra-sau-khi-tích-hợp).
 
 Nếu chưa muốn sửa đoạn `init()`, chỉ cần thay `src` và `integrity`. Không thay tệp mà giữ `integrity` cũ, trình duyệt sẽ chặn SDK. Lần đầu sau khi nâng cấp, SDK bỏ `sid` bản cũ đã lưu và định danh lại một lần.
 
 Trang chưa nâng cấp vẫn chạy với SDK cũ, miễn là dịch vụ của Publisher không đổi.
+
+**Backend DSP**
+
+DSP đang gọi `POST /api/v1/matching/deidentified` chuyển sang `POST /v1/match`. Liên hệ đầu mối TelcoAds để thống nhất lịch chuyển.
+
+| Hạng mục | `/api/v1/matching/deidentified` | `/v1/match` |
+|---|---|---|
+| Xác thực | mTLS, `X-Client-Id`, `X-Client-Secret` | [Chữ ký JWS](#tạo-jws) trong header `Authorization` |
+| Danh sách segment gửi đi | `segment_ids` | `requested_smg_ids` |
+| Danh sách segment khớp | `data.matched_segment_ids` | `matched_smg_ids` |
+
+1. Làm [thủ tục cấp chứng chỉ DSP](#tạo-và-cấp-chứng-chỉ-dsp).
+2. Ký JWS cho từng yêu cầu và đổi tên trường theo bảng trên.
+3. Kiểm tra cả trường hợp có segment khớp và mảng rỗng.
 
 ## Nâng cấp từ Web SDK v2.0.1
 

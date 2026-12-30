@@ -4,13 +4,11 @@ Web SDK **v4.0.0** · Guide 4.0 · 29 Dec 2026 · [Tiếng Việt](integration-g
 
 Web SDK **v4.0.0** gives the website a `sid` to include in ad requests. The SDK calls a single identification API, `GET /ident`, for all three services. The TelcoAds server picks the flow from the service Viettel configured for the Publisher, so the integration snippet is the same for all three.
 
-> **Before you upgrade.** SDK v4.0.0 works only after Viettel has upgraded the identification server in your environment. Viettel will tell you when that is done. Until then, keep the SDK and snippet you are running. If you switch early, both VAAA services always return `null`. Documentation for the SDK you are running is in the [v3.1.0 release](https://github.com/BigDataServices-ViettelTelecom/telcoads-webapp-sdk/releases/tag/v3.1.0).
-
 | Role | Task | Section |
 |---|---|---|
 | Website (Publisher) | Embed the SDK, get a `sid` and pass it to the ad platform | [Website integration](#website-integration-with-the-web-sdk) |
 | DSP backend | Use the `sid` to check which target segments the user belongs to | [Backend integration](#backend-integration-with-the-telcoads-api) |
-| Systems on v3.0 or v3.1 | Replace the SDK and snippet | [Upgrading from v3.0 or v3.1](#upgrading-from-v30-or-v31) |
+| Systems on v3.0 or v3.1 | Replace the snippet and update DSP matching calls | [Upgrading from v3.0 or v3.1](#upgrading-from-v30-or-v31) |
 | Systems on v2.0.1 | Replace the SDK, the snippet and DSP authentication | [Upgrading from v2.0.1](#upgrading-from-web-sdk-v201) |
 
 Quick links · [Testing](#post-integration-checklist) · [Troubleshooting](#when-there-is-no-sid) · [init() options](#init-options) · [CSP](#csp-configuration) · [Identification API](#identification-api--get-ident) · [FAQ](#faq)
@@ -86,8 +84,8 @@ Paste the snippet as is and change only `siteId`. The example below shows the st
         crossorigin="anonymous"></script>
 <script>
   TelcoAds.init({
-    siteId: 'news.example.vn',                                // your own website code, must not contain ~
-    clientId: '{{publisher-client-id}}',                      // issued by Viettel, keep as is
+    siteId: 'news.example.vn',                                // your website code, no ~
+    clientId: '{{publisher-client-id}}',                      // from Viettel, keep as is
     endpoint: 'https://{{api-host}}/telco-ads/vt-ident/ident' // keep as is
   });
 </script>
@@ -166,8 +164,6 @@ When asking for support, send the `request_id` from the `/ident` response. Do no
 ## Backend integration with the TelcoAds API
 
 This section is for DSPs. All three services use `POST /v1/match`. Each request carries a JWS signed with the DSP's private key. TelcoAds verifies it with the certificate registered for the DSP. The private key never leaves the DSP's servers.
-
-> **Changed from guide 3.2.** Guide 3.2 told DSPs to use `POST /api/v1/matching/deidentified` over mTLS for both de-identification services. From guide 4.0, all three services use `POST /v1/match` with a JWS signature and different field names. DSPs integrated under guide 3.2 should contact TelcoAds to agree on when to switch.
 
 ### 1. Prepare the connection
 
@@ -285,16 +281,31 @@ Retry only `RATE_LIMITED` and `INTERNAL_ERROR`, at most 2 to 3 times, with rando
 | `negativeTtlS` | VAAA services only (from v3.1) | All three services |
 | `inspect().source` | `POST /identify (VAAA)`, `GET /ident (VTNET)` | `GET /ident` |
 | When the service changes | New snippet required | Nothing to change |
-| `getSid()`, attaching the `sid`, CSP | As in guide 3.2 | Unchanged |
+| `getSid()`, attaching the `sid`, CSP | — | Unchanged |
 
-1. Wait for Viettel to confirm that your environment supports SDK v4.0. If you switch earlier, both VAAA services always return `null`.
-2. Get the new integration snippet from Viettel.
-3. Replace the whole old SDK script tag and `init()` block. Keep your current `siteId`.
-4. [Re-test on the website](#post-integration-checklist).
+**Website**
+
+1. Get the new integration snippet from your TelcoAds contact.
+2. Replace the whole old SDK script tag and `init()` block. Keep your current `siteId`.
+3. [Re-test on the website](#post-integration-checklist).
 
 If you do not want to change `init()` yet, replacing `src` and `integrity` is enough. Do not replace the file while keeping the old `integrity`, or the browser will block the SDK. On the first run after upgrading, the SDK drops the `sid` stored by the old version and identifies once more.
 
 Pages that have not upgraded keep working with the old SDK as long as the Publisher's service does not change.
+
+**DSP backend**
+
+DSPs calling `POST /api/v1/matching/deidentified` move to `POST /v1/match`. Agree on the switch date with your TelcoAds contact.
+
+| Item | `/api/v1/matching/deidentified` | `/v1/match` |
+|---|---|---|
+| Authentication | mTLS, `X-Client-Id`, `X-Client-Secret` | [JWS signature](#creating-the-jws) in the `Authorization` header |
+| Segments sent | `segment_ids` | `requested_smg_ids` |
+| Segments matched | `data.matched_segment_ids` | `matched_smg_ids` |
+
+1. Complete the [DSP certificate process](#creating-the-dsp-certificate).
+2. Sign each request with a JWS and rename the fields as shown above.
+3. Test both a match and an empty array.
 
 ## Upgrading from Web SDK v2.0.1
 
