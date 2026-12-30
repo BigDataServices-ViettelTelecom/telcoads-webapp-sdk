@@ -12,7 +12,7 @@
   <p role="status" id="result">Đang lấy mã…</p>
   <pre id="inspect"></pre>
 
-  <!-- Bắt đầu mã tích hợp mẫu. Thay cả hai thẻ script bằng mã tích hợp. -->
+  <!-- Bắt đầu mã nhúng mẫu. Thay cả hai thẻ script bằng mã nhúng. -->
   <script src="https://cdn.jsdelivr.net/gh/BigDataServices-ViettelTelecom/telcoads-webapp-sdk@v4.0.0/dist/telcoads-live-sdk.min.js"
           integrity="sha384-hgOEKMfa+6A+F9Ns4YuXB0sbv/OFc2u4K0P7kTBfpWQCcpXiPaLnjdDWub4rFItw"
           crossorigin="anonymous"></script>
@@ -20,10 +20,10 @@
     TelcoAds.init({
       siteId: 'demo-site',                       // mã website do bạn đặt, không chứa ký tự ~
       clientId: '{{publisher-client-id}}',       // thay bằng clientId Viettel cấp
-      endpoint: 'https://{{api-host}}/telco-ads/vt-ident/ident'  // giữ nguyên theo mã tích hợp
+      endpoint: 'https://{{api-host}}/telco-ads/vt-ident/ident'  // giữ nguyên theo mã nhúng
     });
   </script>
-  <!-- Kết thúc mã tích hợp mẫu. Giữ phần kiểm tra bên dưới. -->
+  <!-- Kết thúc mã nhúng mẫu. Giữ phần kiểm tra bên dưới. -->
 
   <script>
     async function checkSid() {
@@ -33,7 +33,7 @@
         return;
       }
       if (!TelcoAdsLive.inspect().config) {
-        result.textContent = 'Chưa khởi tạo được SDK. Kiểm tra mã tích hợp và lỗi init() trong Console.';
+        result.textContent = 'Chưa khởi tạo được SDK. Kiểm tra mã nhúng và lỗi init() trong Console.';
         return;
       }
 

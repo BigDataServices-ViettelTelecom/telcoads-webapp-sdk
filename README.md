@@ -4,6 +4,8 @@
 
 Website dùng Web SDK **v4.0.0** để lấy mã `sid` và gửi kèm trong yêu cầu quảng cáo. Publisher nhúng đoạn mã do Viettel cấp, khởi tạo SDK bằng `TelcoAds.init()` và gọi `TelcoAds.getSid()` khi cần lấy mã. Máy chủ DSP ký từng yêu cầu bằng JWS và gọi `POST /v1/match` để đối chiếu các nhóm đối tượng (segment).
 
+SDK gọi một API duy nhất là `GET /ident` cho cả ba dịch vụ: Định danh qua VAAA, Khử định danh qua VAAA và Khử định danh qua VTNET. Máy chủ TelcoAds chọn luồng xử lý theo dịch vụ đã cấu hình cho Publisher, nên mã nhúng của cả ba dịch vụ giống nhau.
+
 | Công việc | Hướng dẫn |
 |---|---|
 | Nhúng SDK lần đầu | [Tích hợp website từng bước](docs/integration-guide.md#tích-hợp-website-với-web-sdk) |
