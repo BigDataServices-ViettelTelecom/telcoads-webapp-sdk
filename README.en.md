@@ -2,33 +2,35 @@
 
 [Tiếng Việt](README.md) · **English** · [Full integration guide](docs/integration-guide.en.md)
 
-Web SDK **v3.1.0** gives the website a `sid` to include in ad requests. Each Publisher registers one service with Viettel. The service determines the type of `sid` and the matching endpoint for the demand-side platform (DSP). The main service is **VAAA de-identification**.
+Web SDK **v4.0.0** gives the website a `sid` to include in ad requests. The SDK calls a single API, `GET /ident`, for all three services: VAAA identification, VAAA de-identification and VTNET de-identification. The TelcoAds server picks the flow from the service configured for the Publisher, so the snippet is the same for all three. The DSP backend matches segments through `POST /v1/match` with a JWS signature.
 
-| Registered service | SDK configuration | SDK request | DSP matching endpoint |
-|---|---|---|---|
-| **VAAA de-identification** (main service) | `mode: 'kdd'`, `numberSource: 'vaaa'` | `POST /identify` | `POST /api/v1/matching/deidentified` |
-| VAAA identification | `mode: 'vaaa'` | `POST /identify` | `POST /v1/match` |
-| VTNET de-identification (optional) | `mode: 'kdd'`, `numberSource: 'vtnet'` | `GET /ident` | `POST /api/v1/matching/deidentified` |
+> **Before you upgrade.** SDK v4.0.0 works only after Viettel has upgraded the identification server in your environment. Until Viettel confirms this, keep the SDK and snippet you are running ([v3.1.0](https://github.com/BigDataServices-ViettelTelecom/telcoads-webapp-sdk/releases/tag/v3.1.0)).
 
-Existing v3.0 snippets with `mode: 'kdd'` and no `numberSource` still use VTNET. To move to VAAA de-identification, replace the entire snippet with the new one your TelcoAds contact sends. The DSP keeps the `/deidentified` API.
+| Task | Guide |
+|---|---|
+| Embed the SDK for the first time | [Website integration](docs/integration-guide.en.md#website-integration-with-the-web-sdk) |
+| Connect a DSP backend | [Certificate, JWS signing and match results](docs/integration-guide.en.md#backend-integration-with-the-telcoads-api) |
+| Upgrade from v3.0 or v3.1 | [Replace the SDK and snippet](docs/integration-guide.en.md#upgrading-from-v30-or-v31) |
+| Upgrade from v2.0.1 | [Replace the SDK, snippet and DSP authentication](docs/integration-guide.en.md#upgrading-from-web-sdk-v201) |
+| No `sid` returned | [Test cases](docs/integration-guide.en.md#post-integration-checklist) · [Troubleshooting](docs/integration-guide.en.md#when-there-is-no-sid) |
 
 ## Try the SDK on a website
 
-1. Send your TelcoAds contact the domains that will embed the SDK (including `www`, subdomains, staging). Viettel sends back the integration snippet: the SDK script tag and the `TelcoAds.init(...)` block.
-2. Replace the sample block in the [HTML example](examples/basic-website/index.html). Keep the file URL, `integrity` value and configuration from the snippet. The SDK has no dependencies or build step.
-3. Open the page over HTTPS on a phone using Viettel 4G/5G in Vietnam with Wi-Fi off. The page calls `TelcoAds.getSid()` and reports the result.
+1. Get the integration snippet from Viettel: the SDK script tag and the `TelcoAds.init(...)` block.
+2. Replace the sample block in the [HTML example](examples/basic-website/index.html). Change only `siteId` and keep the other values. The SDK has no dependencies or build step.
+3. Open the page over HTTPS on a phone using Viettel 4G/5G with Wi-Fi off. The page calls `TelcoAds.getSid()` and reports the result.
 
-If the SDK returns a string, send it in the field agreed with the DSP. If it returns `null` or misses the [ad deadline](docs/integration-guide.en.md#3-attach-the-sid-to-the-ad-request), send the ad request without `sid`. Keep DSP credentials and matching calls on the backend.
-
-[SDK options](docs/integration-guide.en.md#init-options) · [CSP](docs/integration-guide.en.md#csp-configuration) · [Upgrade](docs/integration-guide.en.md#upgrading-from-web-sdk-v201) · [Testing](docs/integration-guide.en.md#post-integration-checklist) · [DSP integration](docs/integration-guide.en.md#backend-integration-with-the-telcoads-api)
+If the SDK returns a string, send it in the field agreed with the DSP. If it returns `null` or misses the [ad deadline](docs/integration-guide.en.md#3-attach-the-sid-to-the-ad-request), send the ad request without `sid`. Keep DSP keys and matching calls on the backend.
 
 ## Release file
 
-For self-hosting, use [telcoads-live-sdk.min.js](dist/telcoads-live-sdk.min.js) at tag `v3.1.0` with this integrity attribute.
+For self-hosting, use [telcoads-live-sdk.min.js](dist/telcoads-live-sdk.min.js) at tag `v4.0.0` with this integrity attribute.
 
 ```html
-integrity="sha384-MoCucIlysHHRiGvxGnsCNLkEWrH0qg3hSC72Z2A6SOXmNNPPDroSH6FoNnV1mJaO"
+integrity="sha384-hgOEKMfa+6A+F9Ns4YuXB0sbv/OFc2u4K0P7kTBfpWQCcpXiPaLnjdDWub4rFItw"
 ```
+
+[SDK options](docs/integration-guide.en.md#init-options) · [CSP](docs/integration-guide.en.md#csp-configuration) · [SDK behavior](docs/integration-guide.en.md#sdk-behavior)
 
 ## Support
 
