@@ -4,24 +4,24 @@
 
 ## [4.0.0] - 2026-12-29
 
-Một mã tích hợp dùng chung cho cả ba dịch vụ định danh. Tài liệu tích hợp bản 4.0 (29/12/2026).
+Cả ba dịch vụ định danh dùng chung một đoạn mã nhúng. Hướng dẫn tích hợp phiên bản 4.0, ngày 29/12/2026.
 
 ### Website
 
-- Mã tích hợp chỉ còn `siteId`, `clientId` và `endpoint`. Các tham số `mode`, `numberSource`, `partnerId` không cần khai. Đoạn `init()` cũ có các tham số này vẫn chạy.
-- Khi dịch vụ của Publisher thay đổi, website không phải thay mã tích hợp.
-- SDK lấy `sid` qua `GET /ident` cho cả ba dịch vụ. `endpoint` kết thúc bằng `/ident`.
-- `negativeTtlS` áp dụng cho cả ba dịch vụ. SDK tạm nghỉ sau HTTP 401, 404 hoặc `no_match`.
-- `TelcoAds.getSid()` và cách gắn `sid` vào yêu cầu quảng cáo không đổi.
+- Mã nhúng chỉ cần ba tham số `siteId`, `clientId` và `endpoint`. Không cần khai báo `mode`, `numberSource` và `partnerId`. Lệnh `init()` cũ vẫn hoạt động nếu còn các tham số này.
+- Khi Publisher chuyển dịch vụ, website vẫn dùng mã nhúng hiện tại.
+- SDK gọi `GET /ident` để lấy `sid` cho cả ba dịch vụ. Địa chỉ `endpoint` kết thúc bằng `/ident`.
+- Với cả ba dịch vụ, `negativeTtlS` quy định thời gian SDK tạm ngừng gửi yêu cầu sau khi nhận HTTP 401, HTTP 404 hoặc `no_match`.
+- Cách gọi `TelcoAds.getSid()` và gửi `sid` cùng yêu cầu quảng cáo vẫn như trước.
 
-### Backend DSP
+### Máy chủ DSP
 
-- Cả ba dịch vụ đối ứng segment qua `POST /v1/match`, xác thực bằng chữ ký JWS. API này thay cho `POST /api/v1/matching/deidentified`.
-- Trường gửi là `requested_smg_ids`, trường nhận là `matched_smg_ids`.
+- Với cả ba dịch vụ, DSP gọi `POST /v1/match` để đối chiếu các nhóm đối tượng (segment) và dùng chữ ký JWS để xác thực. API này thay thế `POST /api/v1/matching/deidentified`.
+- DSP gửi danh sách mã nhóm trong trường `requested_smg_ids` và đọc kết quả trong trường `matched_smg_ids`.
 
 ### Tài liệu
 
-- Bổ sung quy trình cấp chứng chỉ DSP, cách tạo JWS, cấu hình CSP, các bước nâng cấp từ v3.0, v3.1 và câu hỏi thường gặp.
+- Bổ sung quy trình cấp chứng chỉ DSP, hướng dẫn tạo JWS, cấu hình CSP, các bước nâng cấp từ v3.0 hoặc v3.1 và các tình huống thường gặp.
 
 ## [3.1.0] - 2026-12-21
 
